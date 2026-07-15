@@ -1,0 +1,77 @@
+# Thesis validation matrix for interpretable mother assignment.
+# Edit paths if your project layout differs.
+
+name: stable_v3_validation
+base_config: thesis_svm_feature_analysis_config.json
+candidates_v3: results/interpretable_features_v3_deformation/interpretable_candidates.csv
+output_root: results/thesis_experiments/stable_v3_validation
+
+all_movies: [mov1, mov2, mov3, mov4, mov5, mov6]
+
+# Broad model/feature comparisons for 01_lomo.
+models:
+  - logreg_classifier
+  - pairwise_logreg
+  - linear_svm
+
+feature_sets:
+  - thesis_final_13
+  - stable_features_v3
+  - no_orientation_v2
+  - full_v2
+  - deformation_clean_v3_only
+
+candidate_filters:
+  - none
+
+input_degradations:
+  - none
+  - feature_dropout_10
+  - feature_dropout_25
+  - feature_dropout_40
+  - feature_noise_05
+  - feature_noise_10
+  - feature_noise_25
+  - drop_motion
+  - drop_image_neck
+  - drop_deformation
+
+# Final model defaults used in focused robustness stages.
+final_model: pairwise_logreg
+final_feature_set: thesis_final_13
+final_candidate_filter: none
+
+# Main split from the current successful end-to-end test.
+train_movies: [mov1, mov3, mov6]
+test_movies: [mov2, mov4, mov5]
+
+end_to_end_splits:
+  train_mov136_test_mov245:
+    train: [mov1, mov3, mov6]
+    test: [mov2, mov4, mov5]
+  train_mov245_test_mov136:
+    train: [mov2, mov4, mov5]
+    test: [mov1, mov3, mov6]
+  train_mov356_test_mov124:
+    train: [mov3, mov5, mov6]
+    test: [mov1, mov2, mov4]
+  train_mov124_test_mov356:
+    train: [mov1, mov2, mov4]
+    test: [mov3, mov5, mov6]
+
+minimal_training_sets:
+  mov3_only: [mov3]
+  mov6_only: [mov6]
+  mov3_mov6: [mov3, mov6]
+  mov1_mov4_easy: [mov1, mov4]
+  mov1_mov4_mov3: [mov1, mov4, mov3]
+
+max_heldout: 5
+n_bootstrap: 10000
+random_seed: 7
+
+# Placeholder for later feature-regeneration sweeps.
+temporal_sweeps:
+  early_window_frames: [2, 3, 4]
+  motion_future_frames: [1, 2, 3]
+  neck_window_post_frames: [0, 2, 4]

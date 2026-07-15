@@ -1,0 +1,22 @@
+# Default model-training configuration for mother_assignment.models.train.
+#
+# This file is intentionally model-side only. It consumes an already-generated
+# interpretable_candidates.csv table and does not control feature extraction.
+
+model: pairwise_logreg              # pairwise_logreg | logreg_classifier | linear_svm
+feature_set: full_v2                # see feature_sets.py
+candidate_filter: fair_adult_disk_pm1  # none | top4 | fair_adult_disk_pm1 | ...
+seed: 7
+C: [0.001, 0.01, 0.1, 1.0, 10.0]
+tune_C: true
+max_iter: 100000
+# Applies to logreg_classifier / linear_svm only. extra_trees rankers always use
+# class_weight=None and event-balanced sample_weight (see rankers.py).
+class_weight: balanced              # use "none" to disable for row-wise classifiers
+
+outputs:
+  write_predictions: true
+  write_summary: true
+  write_coefficients: true
+  write_margin_calibration: true
+  write_model_bundle: true

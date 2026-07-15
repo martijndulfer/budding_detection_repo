@@ -1,0 +1,145 @@
+# Isolated label-free ranking experiment suite (thesis_final_13 family).
+#
+# Models:
+#   pairwise_logreg          - supervised upper bound (uses manual mother labels)
+#   untrained_equal_energy   - equal-weight biological energy, no training
+#   untrained_bio_energy     - hand-tuned biological weights, no training
+#   self_supervised_consistency - consistency-trained weights, no manual labels
+
+seed: 7
+
+# Reuse the search-selected 13-feature thesis set.
+base_feature_set: thesis_final_13
+
+feature_sets:
+  thesis_final_13:
+    - candidate_area_birth_norm
+    - centroid_proximity_norm
+    - deform_local_birth
+    - deform_local_roughness_birth
+    - early_band_overlap_mean
+    - early_boundary_distance_min_norm
+    - early_bud_overlap_max
+    - line_of_sight_blocked_fraction
+    - mother_age_norm
+    - motion_validity
+    - neck_corridor_cost_mean
+    - neck_corridor_persistent_fraction
+    - shape_major_axis_bud_alignment_early_mean
+
+  ablation_contact_only:
+    - centroid_proximity_norm
+    - early_band_overlap_mean
+    - early_boundary_distance_min_norm
+    - early_bud_overlap_max
+
+  ablation_contact_plausibility:
+    - centroid_proximity_norm
+    - early_band_overlap_mean
+    - early_boundary_distance_min_norm
+    - early_bud_overlap_max
+    - mother_age_norm
+    - candidate_area_birth_norm
+
+  ablation_contact_neck:
+    - centroid_proximity_norm
+    - early_band_overlap_mean
+    - early_boundary_distance_min_norm
+    - early_bud_overlap_max
+    - neck_corridor_persistent_fraction
+    - line_of_sight_blocked_fraction
+    - neck_corridor_cost_mean
+
+  ablation_contact_deformation:
+    - centroid_proximity_norm
+    - early_band_overlap_mean
+    - early_boundary_distance_min_norm
+    - early_bud_overlap_max
+    - deform_local_birth
+    - deform_local_roughness_birth
+    - shape_major_axis_bud_alignment_early_mean
+
+bio_weights:
+  candidate_area_birth_norm: 0.5
+  centroid_proximity_norm: 1.0
+  deform_local_birth: 0.6
+  deform_local_roughness_birth: 0.4
+  early_band_overlap_mean: 1.2
+  early_boundary_distance_min_norm: 1.4
+  early_bud_overlap_max: 1.2
+  line_of_sight_blocked_fraction: 1.0
+  mother_age_norm: 0.8
+  motion_validity: 0.3
+  neck_corridor_cost_mean: 0.8
+  neck_corridor_persistent_fraction: 1.0
+  shape_major_axis_bud_alignment_early_mean: 0.4
+
+self_supervised:
+  n_random_candidates: 40
+  n_perturbation_variants: 2
+  family_agreement_weight: 1.0
+  perturbation_weight: 0.5
+  dropout_prob: 0.15
+  noise_sigma_frac: 0.05
+  l2_weight: 0.01
+
+experiments:
+  - id: pairwise_logreg_13
+    model: pairwise_logreg
+    feature_set: thesis_final_13
+    uses_manual_labels: true
+
+  - id: untrained_equal_13
+    model: untrained_equal_energy
+    feature_set: thesis_final_13
+    uses_manual_labels: false
+
+  - id: untrained_bio_13
+    model: untrained_bio_energy
+    feature_set: thesis_final_13
+    uses_manual_labels: false
+
+  - id: self_supervised_consistency_13
+    model: self_supervised_consistency
+    feature_set: thesis_final_13
+    uses_manual_labels: false
+
+  - id: untrained_equal_contact_only
+    model: untrained_equal_energy
+    feature_set: ablation_contact_only
+    uses_manual_labels: false
+
+  - id: untrained_equal_contact_plausibility
+    model: untrained_equal_energy
+    feature_set: ablation_contact_plausibility
+    uses_manual_labels: false
+
+  - id: untrained_equal_contact_neck
+    model: untrained_equal_energy
+    feature_set: ablation_contact_neck
+    uses_manual_labels: false
+
+  - id: untrained_equal_contact_deformation
+    model: untrained_equal_energy
+    feature_set: ablation_contact_deformation
+    uses_manual_labels: false
+
+  - id: untrained_bio_contact_only
+    model: untrained_bio_energy
+    feature_set: ablation_contact_only
+    uses_manual_labels: false
+
+  - id: untrained_bio_contact_plausibility
+    model: untrained_bio_energy
+    feature_set: ablation_contact_plausibility
+    uses_manual_labels: false
+
+  - id: untrained_bio_contact_neck
+    model: untrained_bio_energy
+    feature_set: ablation_contact_neck
+    uses_manual_labels: false
+
+  - id: untrained_bio_contact_deformation
+    model: untrained_bio_energy
+    feature_set: ablation_contact_deformation
+    uses_manual_labels: false

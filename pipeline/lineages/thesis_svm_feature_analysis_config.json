@@ -1,0 +1,98 @@
+{
+  "output_dir": "results/thesis_experiments/svm_feature_analysis",
+  "seed": 7,
+  "manual_event_col": "event_id",
+  "manual_mother_col": "manual_mother_cell_id",
+  "manual_score_col": null,
+  "manual_score_nonzero_only": false,
+  "annotation_status_col": "annotation_status",
+  "annotation_status_include": [
+    "accepted_prediction",
+    "candidate_override"
+  ],
+  "manual_duplicate_keep": "last",
+  "image_channel_index": 0,
+  "raw_movies": {
+    "mov1": {
+      "bud_regions_csv": "required_files_test_lineage/bud_regions.csv",
+      "bud_masks_npz": "required_files_test_lineage/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "required_files_test_lineage/cell_regions.csv",
+      "cell_masks_npz": "required_files_test_lineage/cell_detection_masks.npz",
+      "parent_events_csv": "required_files_test_lineage/bud_parent_assignments.csv",
+      "image_movie_tif": "/home/martijndulfer/PycharmProjects/bud_detection/imageJ_preprocessing/preprocessed_edges/mov1_edge_2.tif",
+      "manual_csv": "required_files_test_lineage/bud_mother_rois_propagated_long.csv"
+    },
+    "mov2": {
+      "bud_regions_csv": "required_files_test_lineage_2/bud_regions.csv",
+      "bud_masks_npz": "required_files_test_lineage_2/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "required_files_test_lineage_2/cell_regions.csv",
+      "cell_masks_npz": "required_files_test_lineage_2/cell_detection_masks.npz",
+      "parent_events_csv": "required_files_test_lineage_2/bud_parent_assignments.csv",
+      "image_movie_tif": "/home/martijndulfer/PycharmProjects/bud_detection/imageJ_preprocessing/preprocessed_edges/mov2_edge_2.tif",
+      "manual_csv": "required_files_test_lineage_2/bud_mother_rois_propagated_long.csv"
+    },
+    "mov3": {
+      "bud_regions_csv": "required_files_test_lineage_3/bud_regions.csv",
+      "bud_masks_npz": "required_files_test_lineage_3/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "required_files_test_lineage_3/cell_regions.csv",
+      "cell_masks_npz": "required_files_test_lineage_3/cell_detection_masks.npz",
+      "parent_events_csv": "required_files_test_lineage_3/bud_parent_assignments.csv",
+      "image_movie_tif": "/home/martijndulfer/PycharmProjects/bud_detection/imageJ_preprocessing/preprocessed_edges/mov3_edge_2.tif",
+      "manual_csv": "required_files_test_lineage_3/bud_mother_rois_propagated_long.csv"
+    },
+    "mov4": {
+      "bud_regions_csv": "required_files_test_lineage_4/bud_regions.csv",
+      "bud_masks_npz": "required_files_test_lineage_4/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "required_files_test_lineage_4/cell_regions.csv",
+      "cell_masks_npz": "required_files_test_lineage_4/cell_detection_masks.npz",
+      "parent_events_csv": "required_files_test_lineage_4/bud_parent_assignments.csv",
+      "image_movie_tif": "/home/martijndulfer/PycharmProjects/bud_detection/imageJ_preprocessing/preprocessed_edges/mov4_edge_2.tif",
+      "manual_csv": "required_files_test_lineage_4/bud_mother_rois_propagated_long.csv"
+    },
+    "mov5": {
+      "bud_regions_csv": "required_files_test_lineage_5/bud_regions.csv",
+      "bud_masks_npz": "required_files_test_lineage_5/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "required_files_test_lineage_5/cell_regions.csv",
+      "cell_masks_npz": "required_files_test_lineage_5/cell_detection_masks.npz",
+      "parent_events_csv": "required_files_test_lineage_5/bud_parent_assignments.csv",
+      "image_movie_tif": "/home/martijndulfer/PycharmProjects/bud_detection/imageJ_preprocessing/preprocessed_edges/mov5_edge_2.tif",
+      "manual_csv": "required_files_test_lineage_5/bud_mother_rois_propagated_long.csv"
+    },
+    "mov6": {
+      "bud_regions_csv": "required_files_test_lineage_6/bud_regions.csv",
+      "bud_masks_npz": "required_files_test_lineage_6/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "required_files_test_lineage_6/cell_regions.csv",
+      "cell_masks_npz": "required_files_test_lineage_6/cell_detection_masks.npz",
+      "parent_events_csv": "required_files_test_lineage_6/bud_parent_assignments.csv",
+      "image_movie_tif": "/home/martijndulfer/PycharmProjects/bud_detection/imageJ_preprocessing/preprocessed_edges/mov6_edge_2.tif",
+      "manual_csv": "required_files_test_lineage_6/bud_mother_rois_propagated_long.csv"
+    }
+  },
+  "candidate_generation": {
+    "max_candidates": 8,
+    "min_age_frames": 10,
+    "mother_birth_frames": 4,
+    "mother_candidate_band_dilation_iters": 10,
+    "mother_candidate_band_scale_from_bud_equivalent_radius": false,
+    "mother_candidate_band_dilation_cap_iters": 64,
+    "bud_motion_future_frames": 3
+  },
+  "feature_build": {
+    "neck_window_reference_px": 40.0,
+    "reach_seed_reference_px": 8.0,
+    "reach_path_reference_px": 12.0,
+    "baseline_confidence_gap_reference": 0.20,
+    "detour_dirty_threshold": 1.02,
+    "default_detour_ratio_when_missing": 10.0,
+    "drop_missing_manual_candidates": true,
+    "verbose_candidate_recall": true
+  },
+  "svm": {
+    "C": [0.001, 0.01, 0.1, 1.0, 10.0],
+    "n_splits": 5,
+    "max_iter": 100000,
+    "svm_loss": "squared_hinge",
+    "dual": "auto",
+    "make_plots": true
+  }
+}

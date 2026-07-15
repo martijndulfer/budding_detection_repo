@@ -1,0 +1,13 @@
+# Scratch runtime (not versioned)
+repro.env
+external/tarrow/
+*.pyc
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+
+# Generated per-user mov configs
+configs/pipeline_config_repro_mov*.yaml
+
+# Large outputs (keep on scratch)
+/scratch/

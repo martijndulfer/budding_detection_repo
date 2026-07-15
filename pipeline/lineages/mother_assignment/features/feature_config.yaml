@@ -1,0 +1,157 @@
+# Interpretable mother-candidate feature extractor v2 defaults.
+#
+# Usage:
+#   1. Keep this file under mother_assignment/features/feature_config.yaml as the
+#      versioned feature-default reference.
+#   2. In experiment configs, copy/override only the keys you need under
+#      `interpretable_features` and `candidate_generation`.
+#   3. Movie-specific paths still belong under your main config's `raw_movies`.
+
+feature_version: interpretable_v2
+
+manual_event_col: event_id
+manual_mother_col: manual_mother_cell_id
+annotation_status_col: annotation_status
+annotation_status_include:
+  - accepted_prediction
+  - candidate_override
+manual_duplicate_keep: last
+image_channel_index: 0
+
+candidate_generation:
+  mode: nearest_bud_site
+  max_candidates: 8
+  min_age_frames: 10
+  mother_birth_frames: 4
+  candidate_frame_pad: 2
+  mother_candidate_band_dilation_iters: 10
+  mother_candidate_band_scale_from_bud_equivalent_radius: false
+  mother_candidate_band_dilation_cap_iters: 64
+  bud_motion_future_frames: 3
+
+feature_build:
+  # Per-candidate ProcessPool workers when building interpretable_candidates.csv.
+  candidate_parallel_workers: 4
+  drop_missing_manual_candidates: false
+
+interpretable_features:
+  # Temporal windows
+  early_window_frames: 4
+  motion_future_frames: 3
+  neck_window_post_frames: 4
+
+  # Candidate-feature table behavior
+  # Manual mothers are never injected into candidate shortlists. ROI anchor labels
+  # are applied after unlabelled feature build for train/eval only.
+  force_include_manual_mother: false
+  min_fallback_candidates: 3
+
+  # Contact / geometry
+  boundary_band_inner_iters: 1
+  boundary_band_outer_iters: 3
+  boundary_distance_reference_px: 12.0
+
+  # Mother plausibility
+  mature_age_reference_frames: 20.0
+  area_reference_px: 700.0
+  area_min_plausible_px: 150.0
+  area_max_plausible_px: 3000.0
+
+  # Line-of-sight occlusion
+  line_of_sight_samples_per_px: 1.5
+
+  # Image-neck feature switch
+  image_neck_enabled: true
+
+  # Local-boundary-normal motion validity
+  motion_min_bud_displacement_px: 1.0
+  motion_max_candidate_area_cv: 0.35
+
+  # Neck-corridor feature
+  neck_min_ring_pixels: 8
+  neck_corridor_half_width_px: 2
+  neck_corridor_inner_px: 5.0
+  neck_corridor_outer_px: 8.0
+  neck_corridor_samples_per_px: 1.5
+  neck_corridor_cost_percentile: 90.0
+  neck_corridor_persistence_threshold: 0.10
+  neck_corridor_max_occluded_fraction: 0.35
+  neck_reference_angles_deg:
+    - -120
+    - -90
+    - -60
+    - 60
+    - 90
+    - 120
+    - 180
+
+derivative_coupling:
+  deriv_pre_frames: 4
+  deriv_post_frames: 4
+  deriv_min_valid_frames: 2
+  deriv_crop_pad_px: 28
+  deriv_candidate_erode_px: 6
+  deriv_bud_erode_px: 3
+  deriv_bud_core_radius_px: 4
+  deriv_corridor_half_width_px: 12
+  deriv_contact_dilate_px: 3
+  deriv_outside_corridor_cost: 1000000.0
+  deriv_max_bud_overlap_frac_cell: 0.5
+
+feature_families:
+  contact_geometry:
+    - early_bud_overlap_mean
+    - early_bud_overlap_max
+    - early_bud_overlap_positive_fraction
+    - lifetime_bud_overlap_mean
+    - lifetime_bud_overlap_max
+    - lifetime_bud_overlap_positive_fraction
+    - birth_band_overlap
+    - early_band_overlap_mean
+    - birth_boundary_distance_norm
+    - early_boundary_distance_mean_norm
+    - early_boundary_distance_min_norm
+    - boundary_distance_slope_norm
+    - early_close_then_separating
+    - centroid_proximity_norm
+    - contact_support
+  motion:
+    - motion_validity
+    - relative_outward_motion_support
+    - relative_inward_motion_contradiction
+    - relative_tangential_motion_norm
+    - bud_motion_magnitude_norm
+    - candidate_motion_magnitude_norm
+    - relative_motion_magnitude_norm
+    - motion_boundary_normal_y
+    - motion_boundary_normal_x
+  mother_plausibility:
+    - mother_age_norm
+    - candidate_too_young_penalty
+    - candidate_area_birth_norm
+    - candidate_area_plausibility
+  image_neck:
+    - neck_corridor_ease_mean
+    - neck_corridor_ease_max
+    - neck_corridor_persistent_fraction
+    - neck_corridor_occluded_fraction_mean
+    - neck_corridor_valid_frame_fraction
+    - early_neck_corridor_ease_mean
+    - post_birth_neck_corridor_ease_mean
+    - neck_corridor_cost_mean
+    - neck_reference_cost_mean
+    - neck_reference_n_valid_mean
+    - line_of_sight_blocked_fraction
+    - line_of_sight_clear_fraction
+  derivative_coupling:
+    - deriv_path_cost_early
+    - deriv_path_cost_pre_to_early_delta
+    - deriv_gradient_barrier_early
+    - deriv_gradient_barrier_pre_to_early_delta
+    - deriv_axis_derivative_alignment_early
+    - deriv_axis_derivative_alignment_pre_to_early_delta
+    - deriv_laplacian_neck_structure_early
+    - deriv_laplacian_neck_structure_pre_to_early_delta
+    - deriv_contact_stability_early
+    - deriv_contact_stability_pre_to_early_delta
+    - deriv_valid_fraction

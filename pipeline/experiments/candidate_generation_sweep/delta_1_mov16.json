@@ -1,0 +1,30 @@
+{
+  "experiment_dir": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857",
+  "image_channel_index": 0,
+  "manual_event_col": "event_id",
+  "manual_mother_col": "manual_mother_cell_id",
+  "annotation_status_col": "annotation_status",
+  "annotation_status_include": [
+    "accepted_prediction",
+    "candidate_override"
+  ],
+  "manual_duplicate_keep": "last",
+  "candidate_generation": {
+    "mode": "nearest_bud_site",
+    "mother_birth_frames": 4,
+    "max_candidates": 8,
+    "candidate_frame_pad": 2,
+    "max_centroid_dist_px": null
+  },
+  "interpretable_features": {
+    "force_include_manual_mother": false
+  },
+  "centroid_anchor_labelling": {
+    "bud_match_radius_px": 15.0,
+    "mother_match_radius_px": 25.0,
+    "temporal_tolerance_frames": 3,
+    "segmentation_frame_offset": 0,
+    "drop_unmatched_anchors": false,
+    "require_mother_within_radius": true
+  }
+}

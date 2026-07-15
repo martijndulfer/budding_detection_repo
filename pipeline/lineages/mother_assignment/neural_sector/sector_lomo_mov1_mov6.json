@@ -1,0 +1,100 @@
+{
+  "output_dir": "/scratch/p324228/runtime_data/yeast/neural_sector_lomo_mov1_6",
+  "seed": 7,
+  "image_channel_index": 0,
+  "raw_movies": {
+    "mov1": {
+      "bud_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov1/annotations/regions.csv",
+      "bud_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov1/budding_regions/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov1/segmentation/regions.csv",
+      "cell_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov1/segmentation/cell_detection_masks.npz",
+      "image_movie_tif": "/scratch/p324228/data/yeast/mov1_edge_2.tif",
+      "anchors_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov1/validation/bud_mother_rois_propagated_long.csv"
+    },
+    "mov2": {
+      "bud_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov2/annotations/regions.csv",
+      "bud_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov2/budding_regions/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov2/segmentation/regions.csv",
+      "cell_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov2/segmentation/cell_detection_masks.npz",
+      "image_movie_tif": "/scratch/p324228/data/yeast/mov2_edge_2.tif",
+      "anchors_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov2/validation/bud_mother_rois_propagated_long.csv"
+    },
+    "mov3": {
+      "bud_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov3/annotations/regions.csv",
+      "bud_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov3/budding_regions/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov3/segmentation/regions.csv",
+      "cell_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov3/segmentation/cell_detection_masks.npz",
+      "image_movie_tif": "/scratch/p324228/data/yeast/mov3_edge_2.tif",
+      "anchors_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov3/validation/bud_mother_rois_propagated_long.csv"
+    },
+    "mov4": {
+      "bud_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov4/annotations/regions.csv",
+      "bud_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov4/budding_regions/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov4/segmentation/regions.csv",
+      "cell_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov4/segmentation/cell_detection_masks.npz",
+      "image_movie_tif": "/scratch/p324228/data/yeast/mov4_edge_2.tif",
+      "anchors_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov4/validation/bud_mother_rois_propagated_long.csv"
+    },
+    "mov5": {
+      "bud_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov5/annotations/regions.csv",
+      "bud_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov5/budding_regions/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov5/segmentation/regions.csv",
+      "cell_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov5/segmentation/cell_detection_masks.npz",
+      "image_movie_tif": "/scratch/p324228/data/yeast/mov5_edge_2.tif",
+      "anchors_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov5/validation/bud_mother_rois_propagated_long.csv"
+    },
+    "mov6": {
+      "bud_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov6/annotations/regions.csv",
+      "bud_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov6/budding_regions/budding_regions_detection_masks.npz",
+      "cell_regions_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov6/segmentation/regions.csv",
+      "cell_masks_npz": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov6/segmentation/cell_detection_masks.npz",
+      "image_movie_tif": "/scratch/p324228/data/yeast/mov6_edge_2.tif",
+      "anchors_csv": "/scratch/p324228/runtime_data/yeast/experiments/delta_1_27206857/eval_mov6/validation/bud_mother_rois_propagated_long.csv"
+    }
+  },
+  "candidate_generation": {
+    "mode": "nearest_bud_site",
+    "max_candidates": 8,
+    "min_age_frames": 10,
+    "mother_birth_frames": 4,
+    "candidate_frame_pad": 2,
+    "mother_candidate_band_dilation_iters": 10
+  },
+  "interpretable_features": {
+    "force_include_manual_mother": false
+  },
+  "centroid_anchor_labelling": {
+    "bud_match_radius_px": 15.0,
+    "mother_match_radius_px": 25.0,
+    "temporal_tolerance_frames": 3,
+    "segmentation_frame_offset": 0,
+    "drop_unmatched_anchors": false,
+    "require_mother_within_radius": true
+  },
+  "sector": {
+    "device": "cuda",
+    "frame_pad_before": 5,
+    "frame_pad_after": 5,
+    "birth_label_frames": 4,
+    "n_radial": 16,
+    "n_theta": 128,
+    "sector_width_bins": 16,
+    "r_inner_px": 4.0,
+    "r_outer_px": 40.0,
+    "input_channels": ["raw", "prebirth_sub", "temporal_diff"],
+    "sectors_per_event_train": 16,
+    "epochs": 40,
+    "batch_size": 32,
+    "lr": 0.001,
+    "weight_decay": 1e-5,
+    "early_stop_patience": 8,
+    "val_fraction": 0.1,
+    "checkpoint_mode": "auto",
+    "min_train_events": 8,
+    "min_train_sectors": 64,
+    "hidden_channels": 32,
+    "candidate_angle_half_width_bins": 8,
+    "eval_theta_stride": 1,
+    "eval_batch_size": 64
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "output_dir": "/scratch/$USER/runtime_data/yeast/experiments/mother_assignment_sweep_winner_lomo",
+  "seed": 7,
+  "manual_event_col": "event_id",
+  "manual_mother_col": "manual_mother_cell_id",
+  "annotation_status_col": "annotation_status",
+  "annotation_status_include": [
+    "accepted_prediction",
+    "candidate_override"
+  ],
+  "manual_duplicate_keep": "last",
+  "image_channel_index": 0,
+  "raw_movies": {},
+  "candidate_generation": {
+    "max_candidates": 8,
+    "min_age_frames": 10,
+    "mother_birth_frames": 4,
+    "mother_candidate_band_dilation_iters": 10,
+    "mother_candidate_band_scale_from_bud_equivalent_radius": false,
+    "mother_candidate_band_dilation_cap_iters": 64,
+    "bud_motion_future_frames": 3
+  },
+  "feature_build": {
+    "drop_missing_manual_candidates": false,
+    "verbose_candidate_recall": true
+  },
+  "centroid_anchor_labelling": {
+    "enabled": true,
+    "shared_anchors_csv": null,
+    "bud_match_radius_px": 15.0,
+    "mother_match_radius_px": 25.0,
+    "temporal_tolerance_frames": 3,
+    "segmentation_frame_offset": 0,
+    "drop_unmatched_anchors": false,
+    "require_mother_within_radius": true,
+    "require_all_movies_anchored": false
+  },
+  "models": {
+    "pairwise_logreg": {
+      "model": "pairwise_logreg",
+      "feature_set": "thesis_final_13",
+      "candidate_filter": "none"
+    },
+    "logreg_classifier": {
+      "model": "logreg_classifier",
+      "feature_set": "full_v2",
+      "candidate_filter": "none"
+    }
+  },
+  "validation_matrix": "pipeline/lineages/mother_assignment/experiments/stable_v3_validation_matrix.yaml"
+}

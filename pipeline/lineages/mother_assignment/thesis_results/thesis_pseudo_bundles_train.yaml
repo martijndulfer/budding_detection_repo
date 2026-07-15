@@ -1,0 +1,83 @@
+name: thesis_pseudo_bundles_train
+
+# Legacy bundle-retraining config (NOT the canonical thesis suite).
+# Trains pseudo ExtraTrees bundles for mov1–mov6 on an older crop run:
+#   - 6 LOMO holdout-one folds (holdout_1__mov*)
+#   - full_all_detected production bundles (Q50 / Q75 / Q90)
+#
+# Canonical thesis evaluation: thesis_results_suite.yaml → experiment_30039765
+# (crop_percentile + baseline grid, run_29497240, ee_teacher_curated6).
+# This file retains crop_otsu + unmerged on lomo_stable_v3 for production bundle refresh.
+
+data:
+  crop_detail_roots:
+    crop_otsu: /scratch/$USER/runtime_data/yeast/crop_detail_threshold/lomo_stable_v3_29511427/crop_otsu
+  production_experiment_dir: /scratch/$USER/runtime_data/yeast/experiments/delta_1_27206857
+  crop_run_root: /scratch/$USER/runtime_data/yeast/crop_detail_threshold/lomo_stable_v3_29511427/crop_otsu
+  config_dir: configs
+  delta_pattern: delta_1
+  symlink_segmentation: true
+  symlink_tap_features: true
+  build_candidates_if_missing: false
+  track_versions:
+    unmerged:
+      candidates_glob: "{root}/features/candidates_labelled.csv"
+      cell_regions_glob: "{root}/features/cell_regions_all.csv"
+  movies: [mov1, mov2, mov3, mov4, mov5, mov6]
+  frame_interval_min: 5
+
+models:
+  - id: pseudo_extra_trees_q50_ee6
+    kind: pseudo
+    model: extra_trees
+    feature_set: ee_teacher_curated6
+    normalized_feature_set: ee_teacher_curated6_normalized
+    threshold: Q50
+  - id: pseudo_extra_trees_q50
+    kind: pseudo
+    model: extra_trees
+    feature_set: thesis_final_13
+    normalized_feature_set: thesis_final_13_normalized
+    threshold: Q50
+  - id: pseudo_extra_trees_q75
+    kind: pseudo
+    model: extra_trees
+    feature_set: thesis_final_13
+    normalized_feature_set: thesis_final_13_normalized
+    threshold: Q75
+  - id: pseudo_extra_trees_q90
+    kind: pseudo
+    model: extra_trees
+    feature_set: thesis_final_13
+    normalized_feature_set: thesis_final_13_normalized
+    threshold: Q90
+
+model:
+  feature_set: thesis_final_13
+  candidate_filter: none
+  C: [0.001, 0.01, 0.1, 1.0, 10.0]
+  seed: 7
+  max_iter: 100000
+  # Logistic/SVM only; ExtraTrees paths use event_balanced sample weights.
+  class_weight: balanced
+  tune_c: true
+
+training:
+  regimes:
+    - full_all_detected
+    - combinatorial_holdout_all_detected
+  event_universe: all_detected
+  inference:
+    primary_holdout_k: 1
+  combinatorial:
+    min_heldout: 1
+    max_heldout: 1
+
+figures:
+  n_representative_cells: 15
+  event_panel_examples_per_condition: 6
+  before_during_after_offsets: [-3, 0, 3]
+  dpi: 300
+  frame_tolerance: 1
+
+stage_inputs: symlink

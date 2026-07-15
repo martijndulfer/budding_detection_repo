@@ -1,0 +1,154 @@
+seed: 42
+mode: train
+
+# Phase 0: raw movN.tif -> movN_edge_2.tif for Cellpose (ImageJ CLAHE port).
+# When enabled, overrides input_data_segmentation for the run.
+segmentation_preprocess:
+  enabled: true
+  write_intermediate: false
+  stage1_clahe_block: 127
+  stage1_clahe_max: 3.0
+  stage2_median_radius: 2
+  stage2_clahe_block: 63
+  stage2_clahe_max: 3.0
+
+base_output_dir: /scratch/$USER/runtime_data/yeast/experiments
+experiment_name: repro_budding
+
+tarrow:
+  train: false
+  experiment_dir: /scratch/$USER/runtime_data/yeast/experiments/repro_production
+  batch_size: 152
+  gpu: null
+
+# TAP residual v2 joint mask winner (phase_baseline/trial_001).
+bud_extraction:
+  feature_channel: 24
+  extraction_mode: tap_residual_mean_dark
+  tap_residual_blur_sigma: 5.53
+  tap_residual_threshold_mode: stack_percentile
+  tap_residual_threshold_percentile: 0.06
+  multistage_enabled: false
+  use_adult_masks: false
+  pmin: 1.0
+  pmax: 99.8
+  tophat_size: 42
+  threshold_value: 0.75
+  max_hole_size: 48
+  fill_holes: true
+  min_object_size: 10
+  min_region_area: 30
+  max_region_area: 500
+  min_circularity: 0.4
+  max_eccentricity: 0.8
+  max_aspect_ratio: 2.0
+  stage1_parallel_workers: 4
+  # Post-track crop detail (after TrackPy). Options:
+  #   none | crop_percentile | crop_otsu | sauvola | local_mean
+  # This preset uses crop_otsu (production default). Thesis headline eval uses
+  # crop_percentile masks from run_29497240 via thesis_results_suite.yaml.
+  tap_residual_detail_crop_threshold_mode: crop_otsu
+
+cellpose:
+  model_path: null
+  model_type: cyto3
+  use_gpu: true
+  frame_parallel_workers: 4
+  diameter: 30
+  channel_index: 0
+  segment_min_size: 10
+  keep_max_size: 2200
+  cellprob_threshold: 0.0
+  flow_threshold: 0.2
+  bud_roi_resegment: true
+  bud_roi_dilation: 12
+  bud_roi_padding: 10
+  bud_roi_diameter: 12
+  bud_roi_min_size: 8
+  bud_roi_max_new_area: 2000
+  bud_roi_require_centroid_in_bud: true
+  mother_roi_resegment: true
+  mother_roi_padding: 16
+  mother_roi_bud_dilation: null
+  mother_roi_diameter: null
+  mother_roi_min_size: 30
+  mother_roi_min_area: 70
+  mother_roi_max_area: 2400
+
+# Cellpose instance TrackPy (segmentation step 4) — independent of budding tracks.
+cell_tracking:
+  max_dist: 15
+  max_frame_gap: 2
+  max_duration: null
+  max_area_ratio: null
+  max_area_shrink_ratio: 2.0
+  region_min_area: null
+
+# TAP v2 joint TrackPy winner (phase_trackpy_joint/trackpy_005).
+bud_tracking:
+  max_dist: 9
+  max_frame_gap: 3
+  max_duration: 214
+  max_area_ratio: 8.0
+  min_duration: 2
+  max_velocity: 5.0
+  max_area_cv: 1.5
+
+lineage:
+  mother_birth_frames: 4
+  min_mother_cell_age_frames: 15
+  max_final_candidates: 8
+  candidate_generation_mode: nearest_bud_site
+  candidate_frame_pad: 2
+  mother_candidate_band_dilation_iters: 10
+  mother_candidate_band_scale_from_bud_equivalent_radius: false
+  mother_candidate_band_width_radii: 1.0
+  mother_candidate_band_dilation_cap_iters: 64
+  mother_image_enable: true
+  mother_image_channel_index: 0
+  bud_motion_future_frames: 3
+  model_bundle_path: null
+  # When null, Step 6 searches {experiment_dir}/{model_name}/model_bundle.joblib
+  # (and {model_name}_lomo/) based on mother_model_type.
+  pretrained_bundles_dir: null
+  daughter_future_frames: 8
+  daughter_max_frame_offset: 10
+  daughter_max_bbox_dist: 45.0
+  daughter_k_nearest: 16
+  daughter_max_centroid_dist: 80.0
+  daughter_max_final_candidates: 10
+  min_mean_overlap: 0.05
+  min_max_overlap: 0.10
+  max_mean_boundary_dist: 25.0
+  exclusive_daughter_assignment: true
+
+# Mother-assignment phase SLURM defaults (slurm/mother_assignment_phases/).
+# Movie paths remain in per-movie configs; movies are discovered from
+# pipeline_config_delta_1_mov*.yaml unless MOVIES is set at submit time.
+mother_assignment:
+  crop_detail_approach: null  # null → bud_extraction.tap_residual_detail_crop_threshold_mode
+  training_scheme: lomo
+  training_regime: pseudo  # pseudo | supervised | lomo
+  train_model: null  # null → inference_model
+  models: all
+  inference_model: pseudo_extra_trees_q50_ee6
+  feature_set: ee_teacher_curated6
+  normalized_feature_set: ee_teacher_curated6_normalized
+  candidate_filter: fair_adult_disk_pm1
+  production_experiment_dir: null  # null → tarrow.experiment_dir
+  tap_crop_run_root: /scratch/$USER/runtime_data/yeast/crop_detail_threshold/run_repro
+  tap_train_movie: mov1
+  C_values: [0.001, 0.01, 0.1, 1.0, 10.0]
+  tune_c: true
+  max_iter: 100000
+  # Logistic/SVM training scripts only; production pseudo ExtraTrees uses
+  # event_balanced_weights via sample_weight (class_weight ignored for extra_trees).
+  class_weight: balanced
+  event_universe: all_detected
+
+step8:
+  manual_scores_csv: null
+  manual_buds_csv: null
+  pipeline_bud_events_csv: null
+  bud_match_max_dist: 10.0
+  bud_match_max_dt: 10.0

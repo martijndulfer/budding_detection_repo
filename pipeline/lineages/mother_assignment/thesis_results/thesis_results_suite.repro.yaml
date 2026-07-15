@@ -1,0 +1,119 @@
+name: thesis_results_repro_suite_ee6
+
+# Public reproduction package defaults (see public_repro/README.md).
+# Override paths via repro.env: SCRATCH_ROOT, PRODUCTION_EXPERIMENT_DIR, CROP_RUN_ROOT.
+# Headline thesis condition (Results): crop_percentile / merged /
+#   fair_adult_disk_pm1 / pseudo_extra_trees_q50 (deployed) or q75 (best LOMO).
+# Production bud pipeline default (delta_1): post-track crop_otsu — see
+#   configs/pipeline_config_delta_1_base.yaml.
+#
+# Feature policy (ee_teacher_curated6):
+#   - equal_energy (label_free): raw ee_teacher_curated6 (includes derivative coupling)
+#   - supervised pairwise_logreg + supervised_extra_trees: ee_teacher_curated6_normalized
+#   - pseudo / hybrid: ee_teacher_curated6_normalized (train-fold RobustScaler)
+#
+# ExtraTrees training: event-balanced sample_weight per candidate row (see
+#   event_balanced_weights). model.class_weight below applies to logistic/SVM only.
+
+data:
+  crop_detail_roots:
+    baseline: /scratch/$USER/runtime_data/yeast/crop_detail_threshold/run_repro/baseline
+    crop_otsu: /scratch/$USER/runtime_data/yeast/crop_detail_threshold/run_repro/crop_otsu
+    crop_percentile: /scratch/$USER/runtime_data/yeast/crop_detail_threshold/run_repro/crop_percentile
+  production_experiment_dir: /scratch/$USER/runtime_data/yeast/experiments/repro_production
+  # crop_run_root: crop-detail eval trees (candidate build + fair_adult_disk_pm1 geometry).
+  crop_run_root: /scratch/$USER/runtime_data/yeast/crop_detail_threshold/run_repro
+  config_dir: configs
+  delta_pattern: repro
+  symlink_segmentation: true
+  symlink_tap_features: true
+  build_candidates_if_missing: true
+  rebuild_candidates_if_deriv_missing: true
+  auto_build_upstream_if_missing: true
+  track_versions:
+    unmerged:
+      candidates_glob: "{root}/features/candidates_labelled.csv"
+      cell_regions_glob: "{root}/features/cell_regions_all.csv"
+    merged:
+      candidates_glob: "{root}/features_merged/candidates_labelled.csv"
+      cell_regions_glob: "{root}/features_merged/cell_regions_all.csv"
+      merge_split_classes:
+        - likely_same_cell_split
+        - ambiguous_handoff
+  movies: [mov1, mov2, mov3, mov4, mov5, mov6]
+  frame_interval_min: 5
+
+models:
+  - id: equal_energy
+    kind: label_free
+    label: Equal-energy teacher (untrained, ee6)
+    feature_set: ee_teacher_curated6
+    normalized_feature_set: ee_teacher_curated6_normalized
+  - id: pairwise_logreg
+    kind: supervised
+    label: Supervised pairwise logistic (ee6)
+    model: pairwise_logreg
+    feature_set: ee_teacher_curated6
+    normalized_feature_set: ee_teacher_curated6_normalized
+  - id: supervised_extra_trees
+    kind: supervised
+    label: Supervised ExtraTrees (ee6)
+    model: extra_trees
+    feature_set: ee_teacher_curated6
+    normalized_feature_set: ee_teacher_curated6_normalized
+  - id: pseudo_extra_trees_q50
+    kind: pseudo
+    model: extra_trees
+    feature_set: ee_teacher_curated6
+    normalized_feature_set: ee_teacher_curated6_normalized
+    threshold: Q50
+  - id: pseudo_extra_trees_q75
+    kind: pseudo
+    model: extra_trees
+    feature_set: ee_teacher_curated6
+    normalized_feature_set: ee_teacher_curated6_normalized
+    threshold: Q75
+  - id: pseudo_extra_trees_q90
+    kind: pseudo
+    model: extra_trees
+    feature_set: ee_teacher_curated6
+    normalized_feature_set: ee_teacher_curated6_normalized
+    threshold: Q90
+  - id: hybrid_extra_trees_q75_w05
+    kind: hybrid
+    model: extra_trees
+    feature_set: ee_teacher_curated6
+    normalized_feature_set: ee_teacher_curated6_normalized
+    threshold: Q75
+    pseudo_weight: 0.5  # manual-labelled rows: 1.0; Q75 pseudo rows: pseudo_weight
+
+model:
+  feature_set: ee_teacher_curated6
+  candidate_filter: fair_adult_disk_pm1
+  daughter_inference: shortlist_colocalization  # default; matches experiment_30039765
+  C: [0.001, 0.01, 0.1, 1.0, 10.0]
+  seed: 7
+  max_iter: 100000
+  # Logistic/SVM only; ExtraTrees uses event_balanced_weights via sample_weight.
+  class_weight: balanced
+  tune_c: true
+
+training:
+  regimes:
+    - full_all_detected
+    - combinatorial_holdout_all_detected
+  event_universe: all_detected
+  inference:
+    primary_holdout_k: 1
+  combinatorial:
+    min_heldout: 1
+    max_heldout: 5
+
+figures:
+  n_representative_cells: 15
+  event_panel_examples_per_condition: 6
+  before_during_after_offsets: [-3, 0, 3]
+  dpi: 300
+  frame_tolerance: 1
+
+stage_inputs: symlink

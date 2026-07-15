@@ -1,0 +1,68 @@
+# Fiji annotation macros
+
+Frame labels are **1-based** everywhere: first movie slice = frame 1. This matches
+`bud_annotation.ijm`, `pipeline/regions.csv`, and `t_birth` in lineage features.
+
+## Workflow
+
+1. **`bud_annotation.ijm`** — click bud sites → `early_manual_buds.csv` (`t` = 1-based).
+2. **`annotate_mother_centroids_from_bud_csv.ijm`** — one mother ROI per bud →
+   `mother_centroid_annotations.csv`.
+3. **`propagate_existing_bud_mother_rois.ijm`** — propagate bud + mother ROIs over
+   `[t−3, t+5]` → `bud_mother_rois_propagated_long.csv` (pipeline training input).
+4. **`mark_mother_ranker_scope_from_propagated_long.ijm`** — review propagated anchors
+   and set `annotation_status` on the long CSV (in scope vs out of scope for ranker).
+5. **`bud_like_exclusion_annotation.ijm`** — click bud-like false positives to forgive
+   in Step 8 bud precision → `manual_bud_like_exclusions.csv`.
+
+Alternative: **`annotate_mother_centroids_multiframe_from_bud_csv.ijm`** writes mother
+points only (`mother_centroid_points_long.csv`); use the propagate macro for the
+full bud+mother schema.
+
+## Propagated long CSV columns
+
+| Column | Meaning |
+|--------|---------|
+| `t` / `anchor_t` | Bud birth frame (1-based) |
+| `annotated_frame` | Frame of this row (1-based; equals `annotated_slice`) |
+| `annotated_slice` | ImageJ stack slice (1-based; same as pipeline `frame`) |
+| `bud_status` | `bud_roi` from birth onward; `not_saved_pre_birth` before |
+| `mother_status_frame` | `mother_roi` when saved on that frame |
+| `annotation_status` | Review scope for Step 8 ranker (`mother_anchored` or `out_of_scope_mother_ranker`) |
+
+The pipeline resolves lookups via `annotated_slice` when present (legacy exports
+used 0-based `annotated_frame` with `annotated_slice = annotated_frame + 1`).
+
+## Mother-ranker scope review
+
+Use **`mark_mother_ranker_scope_from_propagated_long.ijm`** after propagation.
+It opens `bud_mother_rois_propagated_long.csv`, walks each anchor at its birth frame,
+and writes `annotation_status` on all rows for that anchor:
+
+| Choice | `annotation_status` | Step 8 effect |
+|--------|---------------------|---------------|
+| keep in scope | `mother_anchored` | Included in mother-ranker accuracy |
+| out of scope for mother ranker | `out_of_scope_mother_ranker` | Excluded from ranker accuracy |
+
+Save back to `$BUDDING_VALIDATION_DATA_ROOT/mov_N/bud_mother_rois_propagated_long.csv`.
+
+## Bud-like precision exclusions (`manual_bud_like_exclusions.csv`)
+
+Use **`bud_like_exclusion_annotation.ijm`** for detector false positives that look
+bud-like but are not real buds. Shortcut `n` marks `not_a_bud`; Step 8 forgives
+matching pipeline events in bud precision.
+
+Save under `$BUDDING_VALIDATION_DATA_ROOT/mov_N/manual_bud_like_exclusions.csv`. Columns:
+leading id, `Event`, `Category`, `x`, `y`, `t`.
+
+## Installing in Fiji
+
+1. **Plugins > Macros > Install...** — select each `.ijm` file (or the whole `scripts/imagej/` folder).
+2. Open the raw movie stack (`movN.tif`, channel 0 / transmitted light).
+3. Run macros from **Plugins > Macros** in workflow order (steps 1–5 above).
+4. Copy the exported CSVs into `$BUDDING_VALIDATION_DATA_ROOT/mov_N/` before running `validate_user_inputs.py`.
+
+## Settings
+
+All mother/propagate macros use `zeroBasedFrames = false`. Do not change unless you
+also change `bud_annotation.ijm` and re-export all CSVs.

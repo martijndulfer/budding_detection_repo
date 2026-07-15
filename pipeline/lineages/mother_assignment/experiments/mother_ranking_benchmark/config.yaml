@@ -1,0 +1,113 @@
+# Mother-ranking benchmark (thesis comparison table).
+# Same candidate shortlist from the main pipeline; LOMO evaluation throughout.
+# Neural sector excluded (not fully implemented).
+
+seed: 7
+
+feature_sets:
+  thesis_final_13:
+    - candidate_area_birth_norm
+    - centroid_proximity_norm
+    - deform_local_birth
+    - deform_local_roughness_birth
+    - early_band_overlap_mean
+    - early_boundary_distance_min_norm
+    - early_bud_overlap_max
+    - line_of_sight_blocked_fraction
+    - mother_age_norm
+    - motion_validity
+    - neck_corridor_cost_mean
+    - neck_corridor_persistent_fraction
+    - shape_major_axis_bud_alignment_early_mean
+
+bio_weights:
+  candidate_area_birth_norm: 0.5
+  centroid_proximity_norm: 1.0
+  deform_local_birth: 0.6
+  deform_local_roughness_birth: 0.4
+  early_band_overlap_mean: 1.2
+  early_boundary_distance_min_norm: 1.4
+  early_bud_overlap_max: 1.2
+  line_of_sight_blocked_fraction: 1.0
+  mother_age_norm: 0.8
+  motion_validity: 0.3
+  neck_corridor_cost_mean: 0.8
+  neck_corridor_persistent_fraction: 1.0
+  shape_major_axis_bud_alignment_early_mean: 0.4
+
+self_supervised:
+  n_random_candidates: 40
+  n_perturbation_variants: 2
+  family_agreement_weight: 1.0
+  perturbation_weight: 0.5
+  dropout_prob: 0.15
+  noise_sigma_frac: 0.05
+  l2_weight: 0.01
+
+experiments:
+  - id: random
+    label: Random
+    model: random
+    model_type: baseline
+    feature_set: thesis_final_13
+    uses_manual_labels: false
+
+  - id: nearest_centroid
+    label: Nearest centroid
+    model: heuristic_single_feature
+    heuristic_feature: centroid_proximity_norm
+    heuristic_direction: higher
+    model_type: heuristic
+    feature_set: thesis_final_13
+    uses_manual_labels: false
+
+  - id: max_overlap_birth
+    label: Max overlap at birth
+    model: heuristic_single_feature
+    heuristic_feature: early_bud_overlap_max
+    heuristic_direction: higher
+    model_type: heuristic
+    feature_set: thesis_final_13
+    uses_manual_labels: false
+
+  - id: untrained_equal_13
+    label: Untrained equal energy
+    model: untrained_equal_energy
+    model_type: label_free
+    feature_set: thesis_final_13
+    uses_manual_labels: false
+
+  - id: untrained_bio_13
+    label: Untrained bio energy
+    model: untrained_bio_energy
+    model_type: label_free
+    feature_set: thesis_final_13
+    uses_manual_labels: false
+
+  - id: self_supervised_consistency_13
+    label: Self-supervised consistency
+    model: self_supervised_consistency
+    model_type: label_free
+    feature_set: thesis_final_13
+    uses_manual_labels: false
+
+  - id: pairwise_logreg_13
+    label: Pairwise logreg (main)
+    model: pairwise_logreg
+    model_type: supervised
+    feature_set: thesis_final_13
+    uses_manual_labels: true
+
+  - id: logreg_classifier_13
+    label: Logreg classifier
+    model: logreg_classifier
+    model_type: supervised
+    feature_set: thesis_final_13
+    uses_manual_labels: true
+
+  - id: linear_svm_13
+    label: Linear SVM
+    model: linear_svm
+    model_type: supervised
+    feature_set: thesis_final_13
+    uses_manual_labels: true
