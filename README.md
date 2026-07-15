@@ -24,7 +24,7 @@ To create these from scratch, use the Fiji macros in `scripts/imagej/` (`Plugins
 ## Quick start (Habrok)
 
 ```bash
-git clone <your-public-repo-url> budding_detection_repro
+git clone git@github.com:martijndulfer/budding_detection_repo.git budding_detection_repro
 cd budding_detection_repro
 
 cp repro.env.example repro.env
