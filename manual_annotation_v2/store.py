@@ -17,11 +17,15 @@ from .geometry import EllipseRoi
 from .movie_io import MovieLoadConfig, load_movie_with_config
 from .schemas import (
     APP_VERSION,
+    DEFAULT_BUD_RADIUS_PX,
     EVENT_COLUMNS,
+    EXCLUSION_COLUMNS,
     FRAME_REVIEW_COLUMNS,
     ROI_COLUMNS,
     SCHEMA_VERSION,
+    MotherEvaluationScope,
     ObjectType,
+    ProjectMode,
     ReviewStatus,
     RoiSource,
     RoiType,
@@ -45,6 +49,10 @@ def empty_frame_review() -> pd.DataFrame:
     return pd.DataFrame({c: pd.Series(dtype="object") for c in FRAME_REVIEW_COLUMNS})
 
 
+def empty_exclusions() -> pd.DataFrame:
+    return pd.DataFrame({c: pd.Series(dtype="object") for c in EXCLUSION_COLUMNS})
+
+
 def _as_bool(value: object) -> bool:
     if isinstance(value, bool):
         return value
@@ -65,7 +73,10 @@ class AnnotationStore:
     events: pd.DataFrame = field(default_factory=empty_events)
     rois: pd.DataFrame = field(default_factory=empty_rois)
     frame_review: pd.DataFrame = field(default_factory=empty_frame_review)
+    exclusions: pd.DataFrame = field(default_factory=empty_exclusions)
     stage: Stage = Stage.EVENTS
+    project_mode: ProjectMode = ProjectMode.COMPLETE
+    default_bud_radius: float = DEFAULT_BUD_RADIUS_PX
     schema_version: str = SCHEMA_VERSION
     app_version: str = APP_VERSION
     annotator_id: str = ""
@@ -90,6 +101,8 @@ class AnnotationStore:
         axes_override: str | None = None,
         movie_name: str | None = None,
         overwrite: bool = False,
+        project_mode: ProjectMode | str = ProjectMode.COMPLETE,
+        default_bud_radius: float = DEFAULT_BUD_RADIUS_PX,
     ) -> AnnotationStore:
         root = Path(root)
         if root.exists() and (root / "project.json").exists() and not overwrite:
@@ -111,6 +124,8 @@ class AnnotationStore:
             movie_name=movie_name or movie_path.stem,
             stack=stack,
             movie_config=cfg,
+            project_mode=ProjectMode(project_mode),
+            default_bud_radius=float(default_bud_radius),
         )
         store.save()
         return store
@@ -147,6 +162,9 @@ class AnnotationStore:
         frame_review = _normalize_frame_review(
             _read_csv(root / "frame_review.csv", empty_frame_review)
         )
+        exclusions = _normalize_exclusions(
+            _read_csv(root / "exclusions.csv", empty_exclusions)
+        )
         ui = meta.get("ui_state") or {}
         store = cls(
             root=root,
@@ -157,7 +175,12 @@ class AnnotationStore:
             events=events,
             rois=rois,
             frame_review=frame_review,
+            exclusions=exclusions,
             stage=Stage(meta.get("stage", Stage.EVENTS.value)),
+            project_mode=ProjectMode(meta.get("project_mode", ProjectMode.COMPLETE.value)),
+            default_bud_radius=float(
+                meta.get("default_bud_radius", DEFAULT_BUD_RADIUS_PX)
+            ),
             schema_version=str(meta.get("schema_version", SCHEMA_VERSION)),
             app_version=str(meta.get("app_version", APP_VERSION)),
             annotator_id=str(meta.get("annotator_id", "")),
@@ -181,7 +204,13 @@ class AnnotationStore:
         then promotes ``.save_tmp``. Recovery prefers a complete ``.save_tmp``
         (new state), else a complete ``.save_bak`` (previous state).
         """
-        tracked = ("project.json", "events.csv", "rois.csv", "frame_review.csv")
+        tracked = (
+            "project.json",
+            "events.csv",
+            "rois.csv",
+            "frame_review.csv",
+            "exclusions.csv",
+        )
         tmp = root / ".save_tmp"
         bak = root / ".save_bak"
 
@@ -228,6 +257,8 @@ class AnnotationStore:
             "movie_path": str(self.movie_path),
             "movie_name": self.movie_name,
             "stage": self.stage.value,
+            "project_mode": self.project_mode.value,
+            "default_bud_radius": float(self.default_bud_radius),
             "n_frames": self.n_frames,
             "updated_at": _utc_now(),
             "manual_only": True,
@@ -248,16 +279,26 @@ class AnnotationStore:
         self.frame_review.reindex(columns=list(FRAME_REVIEW_COLUMNS)).to_csv(
             tmp / "frame_review.csv", index=False
         )
+        self.exclusions.reindex(columns=list(EXCLUSION_COLUMNS)).to_csv(
+            tmp / "exclusions.csv", index=False
+        )
 
         # Swap: move current tracked files aside, then move tmp into place.
+        tracked = (
+            "project.json",
+            "events.csv",
+            "rois.csv",
+            "frame_review.csv",
+            "exclusions.csv",
+        )
         if bak.exists():
             shutil.rmtree(bak)
         bak.mkdir(parents=True, exist_ok=True)
-        for name in ("project.json", "events.csv", "rois.csv", "frame_review.csv"):
+        for name in tracked:
             src = self.root / name
             if src.exists():
                 shutil.move(str(src), str(bak / name))
-        for name in ("project.json", "events.csv", "rois.csv", "frame_review.csv"):
+        for name in tracked:
             shutil.move(str(tmp / name), str(self.root / name))
         shutil.rmtree(tmp, ignore_errors=True)
         shutil.rmtree(bak, ignore_errors=True)
@@ -290,6 +331,7 @@ class AnnotationStore:
             "events": self.events.copy(deep=True),
             "rois": self.rois.copy(deep=True),
             "frame_review": self.frame_review.copy(deep=True),
+            "exclusions": self.exclusions.copy(deep=True),
             "stage": self.stage,
             "current_frame": self.current_frame,
             "current_event_id": self.current_event_id,
@@ -300,6 +342,7 @@ class AnnotationStore:
         self.events = snap["events"]
         self.rois = snap["rois"]
         self.frame_review = snap["frame_review"]
+        self.exclusions = snap.get("exclusions", empty_exclusions())
         self.stage = snap["stage"]
         self.current_frame = snap["current_frame"]
         self.current_event_id = snap["current_event_id"]
@@ -347,6 +390,8 @@ class AnnotationStore:
         *,
         t_birth: int,
         bud_roi: EllipseRoi,
+        legacy_cell: object = pd.NA,
+        legacy_source_row_index: object = pd.NA,
         autosave: bool = True,
     ) -> int:
         self.begin_mutation()
@@ -365,6 +410,13 @@ class AnnotationStore:
             "deleted": False,
             "created_at": now,
             "updated_at": now,
+            "mother_anchor_frame": pd.NA,
+            "mother_anchor_x": pd.NA,
+            "mother_anchor_y": pd.NA,
+            "mother_evaluation_scope": MotherEvaluationScope.UNREVIEWED.value,
+            "mother_evaluation_reason": "",
+            "legacy_cell": legacy_cell,
+            "legacy_source_row_index": legacy_source_row_index,
         }
         self.events = pd.concat([self.events, pd.DataFrame([row])], ignore_index=True)
         self.upsert_roi(
@@ -383,6 +435,71 @@ class AnnotationStore:
         if autosave:
             self.save()
         return event_id
+
+    def add_event_at_click(
+        self,
+        *,
+        frame: int,
+        x: float,
+        y: float,
+        radius: float | None = None,
+        autosave: bool = True,
+    ) -> int:
+        """Rapid ImageJ-style click annotation (default radius ellipse)."""
+        r = float(self.default_bud_radius if radius is None else radius)
+        roi = EllipseRoi.from_center(float(x), float(y), radius_x=r)
+        return self.add_event(t_birth=int(frame), bud_roi=roi, autosave=autosave)
+
+    def next_exclusion_id(self) -> int:
+        if self.exclusions.empty:
+            return 1
+        ids = pd.to_numeric(self.exclusions["exclusion_id"], errors="coerce").dropna()
+        return int(ids.max()) + 1 if len(ids) else 1
+
+    def add_exclusion(
+        self,
+        *,
+        frame: int,
+        x: float,
+        y: float,
+        category: str,
+        event_label: str | None = None,
+        autosave: bool = True,
+    ) -> int:
+        """Add a bud-like exclusion (never enters mother workflow)."""
+        self.begin_mutation()
+        eid = self.next_exclusion_id()
+        label = event_label or {
+            "not_a_bud": "NotABud",
+            "ambiguous_bud": "AmbiguousBud",
+            "unobservable": "Unobservable",
+            "true_bud": "TrueBud",
+        }.get(str(category), str(category))
+        row = {
+            "movie": self.movie_name,
+            "exclusion_id": eid,
+            "event": label,
+            "category": str(category),
+            "x": float(x),
+            "y": float(y),
+            "t": int(frame),
+            "created_at": _utc_now(),
+        }
+        self.exclusions = pd.concat(
+            [self.exclusions, pd.DataFrame([row])], ignore_index=True
+        )
+        if autosave:
+            self.save()
+        return eid
+
+    def undo_last_exclusion(self, *, autosave: bool = True) -> bool:
+        if self.exclusions.empty:
+            return False
+        self.begin_mutation()
+        self.exclusions = self.exclusions.iloc[:-1].reset_index(drop=True)
+        if autosave:
+            self.save()
+        return True
 
     def soft_delete_event(self, event_id: int, *, autosave: bool = True) -> None:
         self.begin_mutation()
@@ -672,14 +789,27 @@ def _read_csv(path: Path, empty_factory) -> pd.DataFrame:
 
 def _normalize_events(df: pd.DataFrame) -> pd.DataFrame:
     out = empty_events() if df.empty else df.copy()
+    defaults = {
+        "notes": "",
+        "created_at": "",
+        "updated_at": "",
+        "mother_evaluation_scope": MotherEvaluationScope.UNREVIEWED.value,
+        "mother_evaluation_reason": "",
+    }
     for col in EVENT_COLUMNS:
         if col not in out.columns:
-            out[col] = pd.NA if col != "created_at" else ""
+            out[col] = defaults.get(col, pd.NA)
     if not out.empty:
         out["event_id"] = pd.to_numeric(out["event_id"], errors="coerce")
         out["t_birth"] = pd.to_numeric(out["t_birth"], errors="coerce")
+        out["mother_anchor_frame"] = pd.to_numeric(
+            out["mother_anchor_frame"], errors="coerce"
+        )
         out["suspicious"] = out["suspicious"].map(_as_bool)
         out["deleted"] = out["deleted"].map(_as_bool)
+        out["mother_evaluation_scope"] = out["mother_evaluation_scope"].fillna(
+            MotherEvaluationScope.UNREVIEWED.value
+        )
     return out.reindex(columns=list(EVENT_COLUMNS))
 
 
@@ -709,6 +839,19 @@ def _normalize_frame_review(df: pd.DataFrame) -> pd.DataFrame:
         out["frame"] = pd.to_numeric(out["frame"], errors="coerce")
         out["reviewed"] = out["reviewed"].map(_as_bool)
     return out.reindex(columns=list(FRAME_REVIEW_COLUMNS))
+
+
+def _normalize_exclusions(df: pd.DataFrame) -> pd.DataFrame:
+    out = empty_exclusions() if df.empty else df.copy()
+    for col in EXCLUSION_COLUMNS:
+        if col not in out.columns:
+            out[col] = pd.NA
+    if not out.empty:
+        out["exclusion_id"] = pd.to_numeric(out["exclusion_id"], errors="coerce")
+        out["t"] = pd.to_numeric(out["t"], errors="coerce")
+        out["x"] = pd.to_numeric(out["x"], errors="coerce")
+        out["y"] = pd.to_numeric(out["y"], errors="coerce")
+    return out.reindex(columns=list(EXCLUSION_COLUMNS))
 
 
 # Back-compat alias used by older imports

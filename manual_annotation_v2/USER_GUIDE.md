@@ -36,26 +36,30 @@ Resume by repeating `launch --project ...` (movie interpretation is stored in `p
 ### Stage 1 — Budding events
 
 1. Scrub frames (←/→ or Napari slider).
-2. Draw a new ellipse on layer **`temp_new_bud`**.
-3. **Capture temp bud** → **Add event from temp bud**.
+2. **Rapid annotate:** hover and press **`A`** (default radius 8 px), or draw on **`temp_new_bud`** then Capture/Add.
+3. **Non-buds:** press **`N`** for `not_a_bud` exclusions (separate from events).
 4. Optionally **Mark frame reviewed → next**.
-5. Use **Delete event** for mistakes.
+5. Undo with **Ctrl+Z**.
 
-Do not assign mothers here.
+Do not assign mothers here. Exclusions never enter the mother workflow.
+
+Project modes at create: `--mode bud_only|bud_mother|complete` (bud-only need not assign mothers).
 
 ### Stage 2 — Mother assignment
 
 1. Navigate events with `[` / `]`.
-2. Draw mother on **`temp_new_mother`**, then **Capture mother**.
-3. Choose PRESENT+confidence or ABSENT+confidence.
-4. The app **never invents** a mother ROI. Without a captured ROI, PRESENT is refused.
+2. You may scrub to a frame **other than** `t_birth` before capturing the mother.
+3. Draw mother on **`temp_new_mother`**, then **Capture mother**.
+4. Choose PRESENT+confidence or ABSENT+confidence.
+5. The displayed frame becomes `mother_anchor_frame` (never silently remapped to birth).
+6. Scope review (`in_scope` / `out_of_scope`) is independent of confidence.
 
 ### Stage 3 — Propagation / verification
 
-1. **Init ROI windows** (bud `[t..t+3]`, mother `[t-3..t+3]`, clipped).
-2. Use the **displayed** Napari frame for edits (slider is authoritative).
-3. Confirm, correct, mark absent, copy previous, or restore from birth.
-4. Copied ROIs start as `review_status=pending` until you confirm/correct them.
+1. **Init ROI windows** (bud `[t..t+3]`, mother `[t-3..t+3]`, clipped). Seeding is sequential from the last ROI (ImageJ `lastBud*` / `lastMother*`).
+2. Mothers propagate from `mother_anchor_frame` in both directions within the birth-relative window.
+3. Confirm each reviewed frame; pending later frames update from the confirmed geometry.
+4. Do not overwrite confirmed/corrected/absent ROIs.
 
 ### Stage 4 — Review / export
 

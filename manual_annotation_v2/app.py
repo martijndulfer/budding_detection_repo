@@ -7,15 +7,18 @@ import sys
 from pathlib import Path
 
 from .export import (
+    export_bud_like_exclusions,
     export_early_manual_buds,
     export_frame_review,
     export_manual_events,
     export_manual_rois,
     export_mother_centroid_annotations,
+    export_propagated_long,
     export_summary,
     validate_project,
 )
 from .mock import create_demo_store
+from .schemas import ProjectMode
 from .store import AnnotationStore
 
 
@@ -39,6 +42,14 @@ def build_parser() -> argparse.ArgumentParser:
     launch.add_argument("--project", type=Path, required=True)
     launch.add_argument("--channel", type=int, default=0)
     launch.add_argument("--axes", type=str, default=None, help="Override axes e.g. TCYX")
+    launch.add_argument(
+        "--mode",
+        type=str,
+        default=ProjectMode.COMPLETE.value,
+        choices=[m.value for m in ProjectMode],
+        help="bud_only | bud_mother | complete",
+    )
+    launch.add_argument("--bud-radius", type=float, default=8.0)
     launch.add_argument("--no-show", action="store_true")
 
     export = sub.add_parser("export", help="Export tables + validation summary")
@@ -108,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.movie,
                 channel_index=args.channel,
                 axes_override=args.axes,
+                project_mode=args.mode,
+                default_bud_radius=args.bud_radius,
             )
         return _run(store, show=not args.no_show)
 
@@ -129,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
         export_manual_events(store, out / "manual_events.csv")
         export_manual_rois(store, out / "manual_rois.csv")
         export_frame_review(store, out / "frame_review.csv")
+        export_bud_like_exclusions(store, out / "manual_bud_like_exclusions.csv")
+        export_propagated_long(store, out / "bud_mother_rois_propagated_long.csv")
         export_summary(store, out / "annotation_summary.json")
         print(f"Wrote exports under {out}")
         return 0 if report["ok"] or not complete else 1

@@ -8,7 +8,15 @@ import numpy as np
 
 from .frames import bud_window, index_to_pipeline_frame, mother_window, pipeline_frame_to_index
 from .geometry import EllipseRoi
-from .schemas import Confidence, MotherStatus, ObjectType, Stage
+from .schemas import (
+    BudLikeCategory,
+    Confidence,
+    MotherEvaluationScope,
+    MotherStatus,
+    ObjectType,
+    ProjectMode,
+    Stage,
+)
 from .store import AnnotationStore
 from .workflow import (
     MotherAssignmentError,
@@ -18,6 +26,7 @@ from .workflow import (
     initialize_propagation,
     mark_roi_absent,
     restore_roi_from_birth,
+    set_mother_evaluation_scope,
     set_suspicious,
 )
 
@@ -332,6 +341,42 @@ class ManualAnnotationController:
             f"({self._pending_bud_roi.cx:.1f},{self._pending_bud_roi.cy:.1f})"
         )
 
+    def add_bud_at_click(self, x: float, y: float, *, frame: int | None = None) -> int:
+        """ImageJ-style rapid bud annotation at image coordinates."""
+        if self.store.stage is not Stage.EVENTS:
+            self.info("Click/A bud annotation only in Stage 1")
+            return -1
+        fr = int(frame if frame is not None else self.displayed_frame_1based())
+        eid = self.store.add_event_at_click(frame=fr, x=float(x), y=float(y))
+        ids = self.active_event_ids()
+        if eid in ids:
+            self.event_index = ids.index(eid)
+        self.refresh()
+        self.info(
+            f"Added event {eid} at ({x:.1f},{y:.1f}) frame {fr} "
+            f"r={self.store.default_bud_radius}"
+        )
+        return eid
+
+    def add_exclusion_at_click(
+        self,
+        x: float,
+        y: float,
+        *,
+        category: str = BudLikeCategory.NOT_A_BUD.value,
+        frame: int | None = None,
+    ) -> int:
+        if self.store.stage is not Stage.EVENTS:
+            self.info("Bud-like exclusions only in Stage 1")
+            return -1
+        fr = int(frame if frame is not None else self.displayed_frame_1based())
+        eid = self.store.add_exclusion(
+            frame=fr, x=float(x), y=float(y), category=category
+        )
+        self.refresh()
+        self.info(f"Exclusion {category} id={eid} @({x:.1f},{y:.1f}) t={fr}")
+        return eid
+
     def add_pending_bud_event(self) -> int | None:
         if self.store.stage is not Stage.EVENTS:
             self.info("Add event only in Stage 1")
@@ -399,6 +444,9 @@ class ManualAnnotationController:
         if self.store.stage is not Stage.MOTHERS:
             self.info("Mother assignment only in Stage 2")
             return
+        if self.store.project_mode is ProjectMode.BUD_ONLY:
+            self.info("Project mode is bud_only — mother assignment disabled")
+            return
         eid = self.current_event_id()
         if eid is None:
             return
@@ -412,13 +460,16 @@ class ManualAnnotationController:
                 "Draw on temp_new_mother and Capture mother first."
             )
             return
+        # Anchor at the displayed frame (may differ from t_birth).
+        anchor = self.displayed_frame_1based()
         try:
-            assign_mother(
+            info = assign_mother(
                 self.store,
                 eid,
                 status=MotherStatus.PRESENT,
                 confidence=confidence,
                 mother_roi=self._pending_mother_roi,
+                mother_anchor_frame=anchor,
             )
         except MotherAssignmentError as exc:
             self.info(str(exc))
@@ -427,7 +478,15 @@ class ManualAnnotationController:
         self._pending_mother_event_id = None
         self.temp_mother.data = []
         self.refresh()
-        self.info(f"Mother PRESENT ({confidence}) for event {eid}")
+        extra = (
+            " [anchor outside mother window — see docs]"
+            if info.get("anchor_outside_window")
+            else ""
+        )
+        self.info(
+            f"Mother PRESENT ({confidence}) event {eid} "
+            f"anchor_frame={anchor}{extra}"
+        )
 
     def set_mother_absent(self, confidence: str, *, confirm_invalidate: bool = True) -> None:
         if self.store.stage is not Stage.MOTHERS:
@@ -668,11 +727,11 @@ def build_controls(controller: ManualAnnotationController) -> Any:
 
     help_label = Label(
         value=(
-            "MANUAL ONLY\n"
-            "Layers: temp_new_bud / temp_new_mother for NEW drawings\n"
-            "saved_buds / saved_mothers = stored annotations\n"
-            "Never invents mother ROIs. Frame ops use displayed frame.\n"
-            "Keys: 1-4 stages, ←/→ frame, [/] event, X absent, Enter confirm, S suspicious"
+            "MANUAL ONLY (ImageJ-compatible)\n"
+            "Stage1: A=click bud (r=8), N=not-a-bud, or draw temp_new_bud\n"
+            "Stage2: mother may be anchored on a different frame than t_birth\n"
+            "Stage3: sequential last-ROI propagation; confirm each frame\n"
+            "Keys: 1-4 · ←/→ · [/] · A/N · B/M · X/R/C · Enter · S · Ctrl+Z"
         )
     )
 
@@ -729,6 +788,43 @@ def bind_keys(viewer: Any, controller: ManualAnnotationController) -> None:
             controller.mark_current_absent()
         else:
             controller.info("Mark absent only in Stage 3")
+
+    @viewer.bind_key("A")
+    def _a(_v: Any) -> None:
+        """ImageJ Macro [a]: annotate bud at cursor (uses viewer cursor if available)."""
+        if controller.store.stage is not Stage.EVENTS:
+            controller.info("A = add bud only in Stage 1")
+            return
+        # Prefer last mouse position on image layer; fall back to pending temp.
+        pos = getattr(controller.viewer, "cursor", None)
+        coords = getattr(pos, "position", None) if pos is not None else None
+        if coords is not None and len(coords) >= 2:
+            # napari cursor position is (t, y, x) or (y, x)
+            y = float(coords[-2])
+            x = float(coords[-1])
+            controller.add_bud_at_click(x, y)
+        elif controller._pending_bud_roi is not None:
+            controller.add_pending_bud_event()
+        else:
+            controller.info(
+                "Move cursor over bud and press A, or draw on temp_new_bud then Capture/Add"
+            )
+
+    @viewer.bind_key("N")
+    def _n(_v: Any) -> None:
+        if controller.store.stage is not Stage.EVENTS:
+            controller.info("N = not-a-bud exclusion only in Stage 1")
+            return
+        pos = getattr(controller.viewer, "cursor", None)
+        coords = getattr(pos, "position", None) if pos is not None else None
+        if coords is None or len(coords) < 2:
+            controller.info("Move cursor over object and press N")
+            return
+        y = float(coords[-2])
+        x = float(coords[-1])
+        controller.add_exclusion_at_click(
+            x, y, category=BudLikeCategory.NOT_A_BUD.value
+        )
 
     @viewer.bind_key("B")
     def _b(_v: Any) -> None:

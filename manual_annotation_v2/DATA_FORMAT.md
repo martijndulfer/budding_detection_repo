@@ -1,5 +1,8 @@
 # Manual annotation v2.1 — data format
 
+Schema `manual_annotation_v2.1.1`. See also
+`docs/imagej_to_manual_annotation_v2_1_comparison.md` for ImageJ mappings.
+
 ## Frame and coordinate conventions
 
 | Field | Convention |
@@ -20,6 +23,7 @@ Helpers: `frames.py` (`pipeline_frame_to_index`, `index_to_pipeline_frame`).
   events.csv
   rois.csv
   frame_review.csv
+  exclusions.csv            # bud-like negatives (not mother workflow)
   exports/                  # optional, from CLI export
 ```
 
@@ -69,9 +73,16 @@ Reopening always reloads with the stored channel/axes. Fingerprint mismatches ra
 | notes | free text |
 | deleted | soft-delete flag |
 | created_at / updated_at | ISO UTC |
+| mother_anchor_frame / _x / _y | Mother may be anchored off `t_birth` |
+| mother_evaluation_scope | `unreviewed` \| `in_scope` \| `out_of_scope` \| `not_applicable` |
+| mother_evaluation_reason | optional free text |
+| legacy_cell | ImageJ `Cell` (manual; not auto = event_id) |
+| legacy_source_row_index | ImageJ CSV row / `anchor_index` |
 
 Authoritative birth geometry is the present birth-frame row in `rois.csv`.
 If that ROI is absent, centroids are cleared (`NA`) and early exports skip the event.
+
+Mother ROI geometry lives on `mother_anchor_frame`, not silently on `t_birth`.
 
 ### `rois.csv`
 

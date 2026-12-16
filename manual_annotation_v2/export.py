@@ -9,9 +9,35 @@ from typing import Any
 import pandas as pd
 
 from .frames import bud_window, mother_window
-from .schemas import MotherStatus, ObjectType, ReviewStatus
+from .historical import source_row_for_event
+from .schemas import (
+    PROPAGATED_LONG_EXTRA_COLUMNS,
+    SCOPE_TO_ANNOTATION_STATUS,
+    MotherStatus,
+    ObjectType,
+    ReviewStatus,
+)
 from .store import AnnotationStore, _as_bool
 from .workflow import event_completion
+import math
+
+
+def _legacy_cell(ev) -> object:
+    cell = ev.get("legacy_cell")
+    if cell is None or (isinstance(cell, float) and math.isnan(cell)):
+        return ""
+    try:
+        if pd.isna(cell):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    text = str(cell).strip()
+    if text == "" or text.lower() == "nan" or text == "<NA>":
+        return ""
+    try:
+        return int(float(text))
+    except (TypeError, ValueError):
+        return text
 
 
 def export_early_manual_buds(
@@ -33,11 +59,12 @@ def export_early_manual_buds(
         if roi is None:
             # Do not export stale event centroids when birth ROI is absent.
             continue
+        cell = _legacy_cell(ev)
         rows.append(
             {
                 "event_id": eid,
                 "Event": "Bud",
-                "Cell": eid,
+                "Cell": eid if cell == "" else cell,
                 "x": float(roi.cx),
                 "y": float(roi.cy),
                 "t": t,
@@ -66,30 +93,44 @@ def export_mother_centroid_annotations(
         t = int(ev["t_birth"])
         bud = store.get_roi(eid, ObjectType.BUD, t)
         bud_roi = store.roi_from_row(bud) if bud is not None else None
-        mother = store.get_roi(eid, ObjectType.MOTHER, t)
+        anchor_raw = ev.get("mother_anchor_frame")
+        if anchor_raw is None or (isinstance(anchor_raw, float) and math.isnan(anchor_raw)):
+            anchor = t
+        else:
+            try:
+                anchor = int(anchor_raw)
+            except (TypeError, ValueError):
+                anchor = t
+        mother = store.get_roi(eid, ObjectType.MOTHER, anchor)
         mother_roi = store.roi_from_row(mother) if mother is not None else None
         if bud_roi is None or mother_roi is None:
             continue
+        scope = str(ev.get("mother_evaluation_scope", "unreviewed"))
+        hist_status = SCOPE_TO_ANNOTATION_STATUS.get(scope, "")
+        if not hist_status:
+            hist_status = "mother_anchored"
+        cell = _legacy_cell(ev)
         rows.append(
             {
                 "event_id": eid,
                 "Event": "Bud",
-                "Cell": eid,
+                "Cell": eid if cell == "" else cell,
                 "x": float(bud_roi.cx),
                 "y": float(bud_roi.cy),
                 "t": t,
-                "anchor_index": eid,
+                "anchor_index": source_row_for_event(store, eid),
                 "mother_x": float(mother_roi.cx),
                 "mother_y": float(mother_roi.cy),
-                "mother_frame": t,
+                "mother_frame": anchor,
                 "mother_roi_x": float(mother_roi.x),
                 "mother_roi_y": float(mother_roi.y),
                 "mother_roi_w": float(mother_roi.w),
                 "mother_roi_h": float(mother_roi.h),
                 "mother_radius_px": 0.5 * max(float(mother_roi.w), float(mother_roi.h)),
-                "mother_status": "mother_anchored",
+                "mother_status": hist_status,
                 "confidence": ev["confidence"],
                 "suspicious": bool(ev["suspicious"]),
+                "mother_evaluation_scope": scope,
             }
         )
     cols = [
@@ -97,6 +138,7 @@ def export_mother_centroid_annotations(
         "mother_x", "mother_y", "mother_frame",
         "mother_roi_x", "mother_roi_y", "mother_roi_w", "mother_roi_h",
         "mother_radius_px", "mother_status", "confidence", "suspicious",
+        "mother_evaluation_scope",
     ]
     pd.DataFrame(rows, columns=cols).to_csv(path, index=False)
     return path
@@ -196,6 +238,136 @@ def export_frame_review(store: AnnotationStore, path: str | Path) -> Path:
     return path
 
 
+def export_bud_like_exclusions(store: AnnotationStore, path: str | Path) -> Path:
+    """Write ImageJ-compatible manual_bud_like_exclusions.csv."""
+    path = Path(path)
+    rows = []
+    for _, row in store.exclusions.iterrows():
+        rows.append(
+            {
+                " ": int(row["exclusion_id"]),
+                "Event": row.get("event", "NotABud"),
+                "Category": row.get("category", "not_a_bud"),
+                "x": float(row["x"]),
+                "y": float(row["y"]),
+                "t": int(row["t"]),
+            }
+        )
+    pd.DataFrame(
+        rows, columns=[" ", "Event", "Category", "x", "y", "t"]
+    ).to_csv(path, index=False)
+    return path
+
+
+def export_propagated_long(store: AnnotationStore, path: str | Path) -> Path:
+    """Write bud_mother_rois_propagated_long.csv (v2 windows, historical columns).
+
+    Temporal windows (INTENTIONALLY_CHANGED vs ImageJ):
+      bud:    t .. t+3
+      mother: t-3 .. t+3
+    ImageJ used mother t-3 .. t+5. Extra historical frames are not fabricated.
+    """
+    path = Path(path)
+    rows = []
+    for _, ev in store.active_events().iterrows():
+        eid = int(ev["event_id"])
+        t = int(ev["t_birth"])
+        bud_birth = store.get_roi(eid, ObjectType.BUD, t)
+        bud_roi = store.roi_from_row(bud_birth) if bud_birth is not None else None
+        if bud_roi is None:
+            continue
+        cell = _legacy_cell(ev)
+        src = source_row_for_event(store, eid)
+        scope = str(ev.get("mother_evaluation_scope", "unreviewed"))
+        ann_status = SCOPE_TO_ANNOTATION_STATUS.get(scope, "")
+        mother_status_ev = str(ev["mother_status"])
+
+        # Union of frames in either window for long format
+        frames = sorted(
+            set(bud_window(t, n_frames=store.n_frames))
+            | set(mother_window(t, n_frames=store.n_frames))
+        )
+        for f in frames:
+            bud_row = store.get_roi(eid, ObjectType.BUD, f)
+            mother_row = store.get_roi(eid, ObjectType.MOTHER, f)
+
+            if f < t:
+                bud_status = "not_saved_pre_birth"
+                bx = by = brx = bry = brw = brh = br = ""
+            elif bud_row is not None and _as_bool(bud_row.get("present")):
+                broi = store.roi_from_row(bud_row)
+                if broi is None:
+                    bud_status = "missing"
+                    bx = by = brx = bry = brw = brh = br = ""
+                else:
+                    bud_status = "bud_roi"
+                    bx, by = broi.cx, broi.cy
+                    brx, bry, brw, brh = broi.x, broi.y, broi.w, broi.h
+                    br = 0.5 * max(broi.w, broi.h)
+            elif bud_row is not None and not _as_bool(bud_row.get("present")):
+                bud_status = "absent"
+                bx = by = brx = bry = brw = brh = br = ""
+            else:
+                bud_status = "missing"
+                bx = by = brx = bry = brw = brh = br = ""
+
+            if mother_status_ev == MotherStatus.ABSENT.value:
+                m_status = "not_applicable"
+                mx = my = mrx = mry = mrw = mrh = mr = ""
+            elif mother_row is not None and _as_bool(mother_row.get("present")):
+                mroi = store.roi_from_row(mother_row)
+                if mroi is None:
+                    m_status = "missing"
+                    mx = my = mrx = mry = mrw = mrh = mr = ""
+                else:
+                    m_status = "mother_roi"
+                    mx, my = mroi.cx, mroi.cy
+                    mrx, mry, mrw, mrh = mroi.x, mroi.y, mroi.w, mroi.h
+                    mr = 0.5 * max(mroi.w, mroi.h)
+            elif mother_row is not None and not _as_bool(mother_row.get("present")):
+                m_status = "absent"
+                mx = my = mrx = mry = mrw = mrh = mr = ""
+            else:
+                m_status = "missing"
+                mx = my = mrx = mry = mrw = mrh = mr = ""
+
+            rows.append(
+                {
+                    "Event": "Bud",
+                    "Cell": eid if cell == "" else cell,
+                    "x": float(bud_roi.cx),
+                    "y": float(bud_roi.cy),
+                    "t": t,
+                    "event_id": eid,
+                    "source_row_index": src,
+                    "anchor_t": t,
+                    "annotated_frame": f,
+                    "annotated_slice": f,
+                    "bud_x_frame": bx,
+                    "bud_y_frame": by,
+                    "bud_roi_x": brx,
+                    "bud_roi_y": bry,
+                    "bud_roi_w": brw,
+                    "bud_roi_h": brh,
+                    "bud_radius_px": br,
+                    "bud_status": bud_status,
+                    "mother_x_frame": mx,
+                    "mother_y_frame": my,
+                    "mother_roi_x_frame": mrx,
+                    "mother_roi_y_frame": mry,
+                    "mother_roi_w_frame": mrw,
+                    "mother_roi_h_frame": mrh,
+                    "mother_radius_px_frame": mr,
+                    "mother_status_frame": m_status,
+                    "annotation_status": ann_status,
+                }
+            )
+    base = ["Event", "Cell", "x", "y", "t", "event_id"]
+    cols = base + list(PROPAGATED_LONG_EXTRA_COLUMNS)
+    pd.DataFrame(rows, columns=cols).to_csv(path, index=False)
+    return path
+
+
 def validate_project(store: AnnotationStore) -> dict[str, Any]:
     """Return a validation report (errors / warnings)."""
     errors: list[str] = []
@@ -214,10 +386,19 @@ def validate_project(store: AnnotationStore) -> dict[str, Any]:
             warnings.append(f"event {eid}: missing present birth-frame bud ROI")
         status = str(ev["mother_status"])
         if status == MotherStatus.PRESENT.value:
-            m = store.get_roi(eid, ObjectType.MOTHER, t)
+            anchor_raw = ev.get("mother_anchor_frame")
+            try:
+                anchor = int(anchor_raw) if anchor_raw is not None and str(anchor_raw) != "" and not (
+                    isinstance(anchor_raw, float) and math.isnan(anchor_raw)
+                ) else t
+            except (TypeError, ValueError):
+                anchor = t
+            m = store.get_roi(eid, ObjectType.MOTHER, anchor)
             if m is None or not _as_bool(m.get("present")):
-                errors.append(f"event {eid}: mother_status=present but birth mother ROI absent")
-            # Contradictory: present status but all mother rois absent
+                errors.append(
+                    f"event {eid}: mother_status=present but mother ROI absent at "
+                    f"mother_anchor_frame={anchor}"
+                )
         if status == MotherStatus.ABSENT.value:
             mothers = store.rois_for_event(eid, ObjectType.MOTHER)
             if not mothers.empty and mothers["present"].map(_as_bool).any():
