@@ -250,8 +250,8 @@ Plus existing orthogonal field: `annotation_status` for ranker scope.
 ## 13. Migration strategy
 
 1. **Phase 0 (this doc):** map workflow; no behaviour change. ✅
-2. **Phase 1:** implement `manual_annotation/io.py` + `schemas.py` that round-trip existing CSVs (unit tests against fixtures + golden headers).
-3. **Phase 2:** minimal Napari prototype (below) for bud click + mother select + autosave; still write Fiji-compatible tables.
+2. **Phase 1:** implement `manual_annotation/io.py` + `schemas.py` that round-trip existing CSVs (unit tests against fixtures + golden headers). ✅ (`manual_annotation/`)
+3. **Phase 2:** minimal Napari prototype (below) for bud click + mother select + autosave; still write Fiji-compatible tables. ✅ (`python -m manual_annotation demo`)
 4. **Phase 3:** optional live cell-label picking (`manual_mother_cell_id`) **in addition to** spatial ROI columns so Step 8 can skip or cross-check derivation.
 5. **Phase 4:** optional “detection review” mode reading `annotations/budding_annotations.csv` — **new product surface**, not a silent change to GT authoring.
 6. Never delete ImageJ macros; document both frontends in `scripts/imagej/README.md` when the app lands.

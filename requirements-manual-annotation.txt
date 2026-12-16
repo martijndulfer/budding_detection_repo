@@ -1,0 +1,12 @@
+# Optional dependencies for the Napari manual-annotation prototype.
+# Install alongside the main pipeline env, or in a dedicated venv:
+#   pip install -r requirements-manual-annotation.txt
+#
+# Does not replace or disable scripts/imagej/.
+
+numpy>=1.26
+pandas>=2.0
+tifffile>=2023.0
+napari[all]>=0.4.19
+magicgui>=0.8
+pytest>=7.0

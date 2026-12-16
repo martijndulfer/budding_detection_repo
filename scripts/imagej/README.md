@@ -6,6 +6,9 @@ Frame labels are **1-based** everywhere: first movie slice = frame 1. This match
 Workflow map and standalone-app assessment (ImageJ scripts unchanged):
 `docs/manual_annotation_current_workflow.md`, `docs/manual_annotation_app_assessment.md`.
 
+Optional Napari alternative frontend (does not replace these macros):
+`manual_annotation/` — see `manual_annotation/README.md`.
+
 ## Workflow
 
 1. **`bud_annotation.ijm`** — click bud sites → `early_manual_buds.csv` (`t` = 1-based).
