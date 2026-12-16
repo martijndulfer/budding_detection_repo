@@ -3,6 +3,9 @@
 Frame labels are **1-based** everywhere: first movie slice = frame 1. This matches
 `bud_annotation.ijm`, `pipeline/regions.csv`, and `t_birth` in lineage features.
 
+Workflow map and standalone-app assessment (ImageJ scripts unchanged):
+`docs/manual_annotation_current_workflow.md`, `docs/manual_annotation_app_assessment.md`.
+
 ## Workflow
 
 1. **`bud_annotation.ijm`** — click bud sites → `early_manual_buds.csv` (`t` = 1-based).

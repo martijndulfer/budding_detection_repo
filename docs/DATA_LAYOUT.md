@@ -17,6 +17,8 @@ These are the same raw inputs used in the thesis (`delta_1` mov1–6).
 
 Create or edit annotations in Fiji/ImageJ using the macros in `scripts/imagej/` (see `scripts/imagej/README.md` for the five-step workflow).
 
+For a full reconstruction of that workflow and an assessment of a unified annotation app, see `docs/manual_annotation_current_workflow.md` and `docs/manual_annotation_app_assessment.md`.
+
 Per-movie folders under the validation root (defaults to the same directory as movies):
 
 ```
