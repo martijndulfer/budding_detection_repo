@@ -1,4 +1,4 @@
-"""Synthetic movie + empty project for offline demos/tests."""
+"""Synthetic movie + safe demo project helpers."""
 
 from __future__ import annotations
 
@@ -40,12 +40,28 @@ def write_mock_movie(path: str | Path) -> Path:
     return path
 
 
-def create_demo_store(output_dir: str | Path) -> AnnotationStore:
-    """Create an empty manual project pointing at a mock TIFF (no model data)."""
+def create_demo_store(
+    output_dir: str | Path,
+    *,
+    reset: bool = False,
+) -> AnnotationStore:
+    """Create or reopen a demo project. Never silently destroys annotations.
+
+    If ``output_dir/project`` already exists and ``reset`` is False, reopen it.
+    """
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     movie = write_mock_movie(output_dir / "mock_mov.tif")
-    return AnnotationStore.create(output_dir / "project", movie)
+    project = output_dir / "project"
+    if (project / "project.json").exists() and not reset:
+        return AnnotationStore.open(project)
+    if (project / "project.json").exists() and reset:
+        return AnnotationStore.create(
+            project, movie, overwrite=True, axes_override="TYX"
+        )
+    return AnnotationStore.create(
+        project, movie, overwrite=False, axes_override="TYX"
+    )
 
 
 def _blob(frame: np.ndarray, y: float, x: float, *, radius: float, value: float) -> None:

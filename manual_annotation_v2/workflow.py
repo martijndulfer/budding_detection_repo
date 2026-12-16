@@ -1,11 +1,21 @@
-"""Stage logic: mother assignment, ROI window seeding, birth-frame edits."""
+"""Stage logic: mothers, propagation, birth-frame changes (v2.1)."""
 
 from __future__ import annotations
 
 from .frames import bud_window, mother_window
 from .geometry import EllipseRoi
-from .schemas import Confidence, MotherStatus, ObjectType
+from .schemas import (
+    Confidence,
+    MotherStatus,
+    ObjectType,
+    ReviewStatus,
+    RoiSource,
+)
 from .store import AnnotationStore, _as_bool
+
+
+class MotherAssignmentError(ValueError):
+    """Raised when a mother cannot be assigned without inventing an ROI."""
 
 
 def assign_mother(
@@ -16,9 +26,10 @@ def assign_mother(
     confidence: Confidence | str,
     mother_roi: EllipseRoi | None = None,
     notes: str | None = None,
+    confirm_invalidate: bool = False,
     autosave: bool = True,
-) -> None:
-    """Step 2: set mother present/absent + human confidence (no auto inference)."""
+) -> dict:
+    """Set mother present/absent + human confidence. Never invents an ROI."""
     status = MotherStatus(status)
     confidence = Confidence(confidence)
     if status is MotherStatus.UNASSIGNED:
@@ -26,12 +37,33 @@ def assign_mother(
     if confidence is Confidence.UNASSIGNED:
         raise ValueError("confidence must be confident or ambiguous")
     if status is MotherStatus.PRESENT and mother_roi is None:
-        raise ValueError("mother_roi required when mother_status=present")
-    if status is MotherStatus.ABSENT:
-        mother_roi = None
+        raise MotherAssignmentError(
+            "No mother ROI provided. Draw/capture a mother ROI before marking PRESENT."
+        )
 
     event = store.get_event(event_id)
     t_birth = int(event["t_birth"])
+    prev_status = MotherStatus(str(event["mother_status"]))
+    info: dict = {"invalidated_mother_rois": 0, "warned": False}
+
+    # Switching to ABSENT after prior present/propagation.
+    if status is MotherStatus.ABSENT and prev_status is MotherStatus.PRESENT:
+        present_mothers = store.rois_for_event(event_id, ObjectType.MOTHER)
+        n_present = (
+            int(present_mothers["present"].map(_as_bool).sum())
+            if not present_mothers.empty
+            else 0
+        )
+        if n_present > 0 and not confirm_invalidate:
+            raise MotherAssignmentError(
+                f"Event {event_id} has {n_present} present mother ROI(s). "
+                "Pass confirm_invalidate=True to clear them when setting ABSENT."
+            )
+        info["warned"] = n_present > 0
+        info["invalidated_mother_rois"] = store.invalidate_mother_rois(
+            event_id, autosave=False
+        )
+
     fields = {
         "mother_status": status.value,
         "confidence": confidence.value,
@@ -41,26 +73,34 @@ def assign_mother(
     store.update_event_fields(event_id, autosave=False, **fields)
 
     if status is MotherStatus.PRESENT and mother_roi is not None:
+        # New present mother: clear obsolete mother rows first when coming from absent.
+        if prev_status is MotherStatus.ABSENT:
+            store.invalidate_mother_rois(event_id, autosave=False)
         store.upsert_roi(
             event_id=event_id,
             object_type=ObjectType.MOTHER,
             frame=t_birth,
             present=True,
             roi=mother_roi,
+            roi_source=RoiSource.MANUAL,
+            review_status=ReviewStatus.CORRECTED,
             autosave=False,
         )
-    else:
-        # Explicit absent at birth (and clear any prior present geometry).
+    elif status is MotherStatus.ABSENT:
         store.upsert_roi(
             event_id=event_id,
             object_type=ObjectType.MOTHER,
             frame=t_birth,
             present=False,
             roi=None,
+            roi_source=RoiSource.MANUAL,
+            review_status=ReviewStatus.NOT_APPLICABLE,
             autosave=False,
         )
+
     if autosave:
         store.save()
+    return info
 
 
 def set_suspicious(
@@ -71,7 +111,6 @@ def set_suspicious(
     notes: str | None = None,
     autosave: bool = True,
 ) -> None:
-    """Step 4: independent suspicious flag (not the same as confidence)."""
     fields: dict = {"suspicious": bool(suspicious)}
     if notes is not None:
         fields["notes"] = notes
@@ -84,26 +123,31 @@ def change_birth_frame(
     new_t_birth: int,
     *,
     bud_roi: EllipseRoi | None = None,
+    reinitialize_propagation: bool = True,
+    confirm: bool = True,
     autosave: bool = True,
-) -> None:
-    """Update t_birth; keep stable event_id. Does not auto-wipe other ROI rows."""
+) -> dict:
+    """Change birth frame, preserve event_id, rebuild ROI windows carefully."""
     new_t_birth = int(new_t_birth)
     if new_t_birth < 1 or new_t_birth > store.n_frames:
         raise ValueError(f"t_birth {new_t_birth} outside 1..{store.n_frames}")
     event = store.get_event(event_id)
     old_t = int(event["t_birth"])
+    if old_t == new_t_birth and bud_roi is None:
+        return {"changed": False}
+
     if bud_roi is None:
         existing = store.get_roi(event_id, ObjectType.BUD, old_t)
         bud_roi = store.roi_from_row(existing) if existing is not None else None
-        if bud_roi is None:
-            # fall back to any present bud ROI
-            for _, row in store.rois_for_event(event_id, ObjectType.BUD).iterrows():
-                if _as_bool(row["present"]):
-                    bud_roi = store.roi_from_row(row)
-                    break
     if bud_roi is None:
         raise ValueError("bud_roi required to set a new birth frame")
 
+    old_bud_frames = set(bud_window(old_t, n_frames=store.n_frames))
+    old_mother_frames = set(mother_window(old_t, n_frames=store.n_frames))
+    new_bud_frames = bud_window(new_t_birth, n_frames=store.n_frames)
+    new_mother_frames = mother_window(new_t_birth, n_frames=store.n_frames)
+
+    # Preserve overlapping frame rows (same absolute frame numbers).
     store.update_event_fields(
         event_id,
         t_birth=new_t_birth,
@@ -117,10 +161,59 @@ def change_birth_frame(
         frame=new_t_birth,
         present=True,
         roi=bud_roi,
+        roi_source=RoiSource.MANUAL,
+        review_status=ReviewStatus.CORRECTED,
         autosave=False,
     )
+
+    # Invalidate obsolete frames (not in new windows).
+    store.drop_rois_outside_windows(
+        event_id,
+        bud_frames=new_bud_frames,
+        mother_frames=new_mother_frames,
+        autosave=False,
+    )
+
+    result = {
+        "changed": True,
+        "old_t_birth": old_t,
+        "new_t_birth": new_t_birth,
+        "old_bud_frames": sorted(old_bud_frames),
+        "new_bud_frames": new_bud_frames,
+        "old_mother_frames": sorted(old_mother_frames),
+        "new_mother_frames": new_mother_frames,
+        "confirm": confirm,
+    }
+
+    if reinitialize_propagation and str(event["mother_status"]) != MotherStatus.UNASSIGNED.value:
+        # Seed only missing slots; never overwrite existing present/absent decisions.
+        initialize_propagation(store, event_id, force_missing_only=True, autosave=False)
+        # Mark newly introduced frames as pending review.
+        for f in new_bud_frames:
+            if f not in old_bud_frames:
+                row = store.get_roi(event_id, ObjectType.BUD, f)
+                if row is not None and str(row.get("review_status")) == ReviewStatus.PENDING.value:
+                    pass
+                elif row is None:
+                    continue
+                else:
+                    # ensure pending if just created as copy
+                    if _as_bool(row.get("present")) and str(row.get("roi_source")) == "copied":
+                        store.upsert_roi(
+                            event_id=event_id,
+                            object_type=ObjectType.BUD,
+                            frame=f,
+                            present=True,
+                            roi=store.roi_from_row(row),
+                            roi_source=RoiSource.COPIED,
+                            review_status=ReviewStatus.PENDING,
+                            autosave=False,
+                            record_history=False,
+                        )
+
     if autosave:
         store.save()
+    return result
 
 
 def initialize_propagation(
@@ -130,18 +223,14 @@ def initialize_propagation(
     force_missing_only: bool = True,
     autosave: bool = True,
 ) -> dict[str, int]:
-    """Seed bud/mother ROI windows by copying birth ROIs (no tracking).
-
-    Existing ROI rows are never overwritten when ``force_missing_only`` is True,
-    so user deletions (``present=false``) persist across save/reload and re-init.
-    """
+    """Seed bud/mother ROI windows by copying birth ROIs (no tracking)."""
     event = store.get_event(event_id)
     if _as_bool(event.get("deleted")):
         raise ValueError("Cannot propagate a deleted event")
     t_birth = int(event["t_birth"])
     mother_status = MotherStatus(str(event["mother_status"]))
     if mother_status is MotherStatus.UNASSIGNED:
-        raise ValueError("Complete Step 2 (mother + confidence) before propagation")
+        raise ValueError("Complete Step 2 before propagation")
     confidence = Confidence(str(event["confidence"]))
     if confidence is Confidence.UNASSIGNED:
         raise ValueError("Confidence must be set before propagation")
@@ -157,13 +246,19 @@ def initialize_propagation(
         existing = store.get_roi(event_id, ObjectType.BUD, frame)
         if existing is not None and force_missing_only:
             continue
+        is_birth = frame == t_birth
         store.upsert_roi(
             event_id=event_id,
             object_type=ObjectType.BUD,
             frame=frame,
             present=True,
             roi=bud_roi.copy(),
+            roi_source=RoiSource.MANUAL if is_birth else RoiSource.COPIED,
+            review_status=(
+                ReviewStatus.CORRECTED if is_birth else ReviewStatus.PENDING
+            ),
             autosave=False,
+            record_history=False,
         )
         created["bud"] += 1
 
@@ -177,17 +272,22 @@ def initialize_propagation(
             existing = store.get_roi(event_id, ObjectType.MOTHER, frame)
             if existing is not None and force_missing_only:
                 continue
+            is_birth = frame == t_birth
             store.upsert_roi(
                 event_id=event_id,
                 object_type=ObjectType.MOTHER,
                 frame=frame,
                 present=True,
                 roi=mother_roi.copy(),
+                roi_source=RoiSource.MANUAL if is_birth else RoiSource.COPIED,
+                review_status=(
+                    ReviewStatus.CORRECTED if is_birth else ReviewStatus.PENDING
+                ),
                 autosave=False,
+                record_history=False,
             )
             created["mother"] += 1
     else:
-        # Explicit absence for every clipped mother-window frame.
         for frame in mother_frames:
             existing = store.get_roi(event_id, ObjectType.MOTHER, frame)
             if existing is not None and force_missing_only:
@@ -198,7 +298,10 @@ def initialize_propagation(
                 frame=frame,
                 present=False,
                 roi=None,
+                roi_source=RoiSource.MANUAL,
+                review_status=ReviewStatus.NOT_APPLICABLE,
                 autosave=False,
+                record_history=False,
             )
             created["mother"] += 1
 
@@ -215,13 +318,44 @@ def mark_roi_absent(
     *,
     autosave: bool = True,
 ) -> None:
-    """User declares object not present in this frame (keeps a present=false row)."""
     store.upsert_roi(
         event_id=event_id,
         object_type=object_type,
         frame=frame,
         present=False,
         roi=None,
+        roi_source=RoiSource.MANUAL,
+        review_status=ReviewStatus.ABSENT,
+        autosave=autosave,
+    )
+
+
+def confirm_roi(
+    store: AnnotationStore,
+    event_id: int,
+    object_type: ObjectType | str,
+    frame: int,
+    *,
+    roi: EllipseRoi | None = None,
+    corrected: bool = False,
+    autosave: bool = True,
+) -> None:
+    """Mark a present ROI as confirmed or corrected after human review."""
+    row = store.get_roi(event_id, object_type, frame)
+    if roi is None and row is not None:
+        roi = store.roi_from_row(row)
+    if roi is None:
+        raise ValueError("Cannot confirm an absent/missing ROI")
+    store.upsert_roi(
+        event_id=event_id,
+        object_type=object_type,
+        frame=frame,
+        present=True,
+        roi=roi,
+        roi_source=RoiSource.MANUAL if corrected else (
+            RoiSource(str(row["roi_source"])) if row is not None else RoiSource.MANUAL
+        ),
+        review_status=ReviewStatus.CORRECTED if corrected else ReviewStatus.CONFIRMED,
         autosave=autosave,
     )
 
@@ -234,7 +368,6 @@ def copy_roi_from_previous(
     *,
     autosave: bool = True,
 ) -> bool:
-    """Copy geometry from the nearest earlier present ROI in the same event/object."""
     object_type = ObjectType(object_type)
     frame = int(frame)
     candidates = store.rois_for_event(event_id, object_type)
@@ -255,6 +388,35 @@ def copy_roi_from_previous(
         frame=frame,
         present=True,
         roi=roi,
+        roi_source=RoiSource.COPIED,
+        review_status=ReviewStatus.PENDING,
+        autosave=autosave,
+    )
+    return True
+
+
+def restore_roi_from_birth(
+    store: AnnotationStore,
+    event_id: int,
+    object_type: ObjectType | str,
+    frame: int,
+    *,
+    autosave: bool = True,
+) -> bool:
+    event = store.get_event(event_id)
+    t_birth = int(event["t_birth"])
+    birth = store.get_roi(event_id, object_type, t_birth)
+    roi = store.roi_from_row(birth) if birth is not None else None
+    if roi is None:
+        return False
+    store.upsert_roi(
+        event_id=event_id,
+        object_type=object_type,
+        frame=frame,
+        present=True,
+        roi=roi.copy(),
+        roi_source=RoiSource.COPIED,
+        review_status=ReviewStatus.PENDING,
         autosave=autosave,
     )
     return True
@@ -267,20 +429,21 @@ def pd_to_int(series):
 
 
 def propagation_summary(store: AnnotationStore, event_id: int) -> dict:
-    """Return counts of present/absent ROIs in the expected windows."""
     event = store.get_event(event_id)
     t = int(event["t_birth"])
     bud_frames = bud_window(t, n_frames=store.n_frames)
     moth_frames = mother_window(t, n_frames=store.n_frames)
 
     def _count(object_type: ObjectType, frames: list[int]) -> dict[str, int]:
-        present = absent = missing = 0
+        present = absent = missing = pending = 0
         for f in frames:
             row = store.get_roi(event_id, object_type, f)
             if row is None:
                 missing += 1
             elif _as_bool(row["present"]):
                 present += 1
+                if str(row.get("review_status")) == ReviewStatus.PENDING.value:
+                    pending += 1
             else:
                 absent += 1
         return {
@@ -288,6 +451,7 @@ def propagation_summary(store: AnnotationStore, event_id: int) -> dict:
             "present": present,
             "absent": absent,
             "missing_rows": missing,
+            "pending_review": pending,
         }
 
     return {
@@ -297,4 +461,46 @@ def propagation_summary(store: AnnotationStore, event_id: int) -> dict:
         "mother": _count(ObjectType.MOTHER, moth_frames),
         "bud_frames": bud_frames,
         "mother_frames": moth_frames,
+    }
+
+
+def event_completion(store: AnnotationStore, event_id: int) -> dict[str, bool]:
+    """Derive completion flags from annotation state (not stale booleans)."""
+    event = store.get_event(event_id)
+    t = int(event["t_birth"])
+    birth_bud = store.get_roi(event_id, ObjectType.BUD, t)
+    bud_ok = birth_bud is not None and _as_bool(birth_bud.get("present"))
+    mother_assigned = str(event["mother_status"]) != MotherStatus.UNASSIGNED.value
+    confidence_ok = str(event["confidence"]) != Confidence.UNASSIGNED.value
+
+    summary = propagation_summary(store, event_id)
+    prop_init = summary["bud"]["missing_rows"] == 0 and (
+        summary["mother"]["missing_rows"] == 0 or not mother_assigned
+    )
+    # Reviewed = no pending among present copied ROIs; absents count as reviewed.
+    bud_reviewed = summary["bud"]["pending_review"] == 0 and summary["bud"]["missing_rows"] == 0
+    mother_status = MotherStatus(str(event["mother_status"]))
+    if mother_status is MotherStatus.ABSENT:
+        mother_reviewed = True  # N/A window
+    elif mother_status is MotherStatus.PRESENT:
+        mother_reviewed = (
+            summary["mother"]["pending_review"] == 0 and summary["mother"]["missing_rows"] == 0
+        )
+    else:
+        mother_reviewed = False
+
+    complete = (
+        bud_ok
+        and mother_assigned
+        and confidence_ok
+        and prop_init
+        and bud_reviewed
+        and mother_reviewed
+    )
+    return {
+        "bud_annotated": bud_ok,
+        "mother_assigned": mother_assigned and confidence_ok,
+        "propagation_initialized": prop_init,
+        "propagation_reviewed": bud_reviewed and mother_reviewed,
+        "complete": complete,
     }
