@@ -967,7 +967,7 @@ function runBrightfieldSetup() {
 		extractInterleavedChannel(bfName, channels, brightfieldChannel);
 	}
 
-	if (!isOpen(bfName)) {
+	if (!windowIsOpen(bfName)) {
 		showMessage("Setup failed", "Could not create brightfield copy '" + bfName + "'.");
 		bfSetupDone = false;
 		return;
