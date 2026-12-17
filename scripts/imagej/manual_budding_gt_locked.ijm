@@ -104,15 +104,19 @@ macro "Locked GT: 0 Start / resume workflow" {
 	showStageBanner();
 	if (stage == 1) {
 		run("Clear Results");
-		setTool("point");
+		selectWindow(movieTitle);
+		// Select the custom bud tool so clicks register immediately (no separate [a]).
+		setTool("Locked GT Bud Tool");
 		showMessage(
 			"Stage 1 — Buds",
 			"Working stack (brightfield copy):\n" + movieTitle + "\n\n" +
-			"  Click tool or [a]  = add budding event at cursor\n" +
-			"  [u]                = undo last bud row\n" +
-			"  [n]                = mark NOT a bud (exclusion)\n" +
-			"  [s]                = settings (Cell, radii)\n" +
-			"  [f]                = FINISH buds → unlock mothers\n\n" +
+			"  Click or Ctrl+click  = add budding event at cursor\n" +
+			"  [a]                  = add at cursor (same)\n" +
+			"  [u]                  = undo last bud row\n" +
+			"  [n]                  = mark NOT a bud (exclusion)\n" +
+			"  [s]                  = settings (Cell, radii)\n" +
+			"  [f]                  = FINISH buds → unlock mothers\n\n" +
+			"Use the blue Locked GT Bud Tool in the toolbar.\n" +
 			"Will write:\n" + budsCsvPath
 		);
 	} else if (stage == 2) {
@@ -151,8 +155,9 @@ macro "Locked GT: Show status [h]" {
 		"Working BF copy: " + movieTitle + "\n" +
 		"Out: " + outDir + "\n\n" +
 		"Shortcuts (stage-gated):\n" +
+		"  click / Ctrl+click on Bud Tool = add bud (stage 1)\n" +
 		"  [h] status/help\n" +
-		"  [a] add bud (stage 1)\n" +
+		"  [a] add bud at cursor (stage 1)\n" +
 		"  [u] undo last bud (stage 1)\n" +
 		"  [n] not-a-bud exclusion (stage 1)\n" +
 		"  [f] finish current stage / continue\n" +
@@ -185,15 +190,17 @@ macro "Locked GT: Settings [s]" {
 // ============================================================
 
 macro "Locked GT Bud Tool -C00a-o4499" {
+	// Any click (including Ctrl+click) immediately records a bud — no separate [a].
 	if (!requireStage(1, "Bud click")) exit();
 	getCursorLoc(x, y, t, flags);
-	addBudResult(x, y, t + 1);
+	// flags: CTRL=2 (and CTRL_DOWN=128 on some JVMs). Both plain and Ctrl+click add.
+	addBudAtCursor(x, y, t);
 }
 
 macro "Locked GT: Add bud [a]" {
 	if (!requireStage(1, "Add bud [a]")) exit();
 	getCursorLoc(x, y, t, flags);
-	addBudResult(x, y, t + 1);
+	addBudAtCursor(x, y, t);
 }
 
 macro "Locked GT: Undo last bud [u]" {
@@ -256,6 +263,21 @@ function finishBudsStage() {
 	runMotherStage();
 }
 
+function addBudAtCursor(x, y, tStack) {
+	// getCursorLoc t is 0-based stack/frame index on the working BF copy.
+	selectWindow(movieTitle);
+	tFrame = goToMovieFrame(tStack + 1);
+	addBudResult(x, y, tFrame);
+	// Visual feedback at the exact click location on this frame.
+	run("Remove Overlay");
+	makeOval(x - budRadius, y - budRadius, 2 * budRadius, 2 * budRadius);
+	Roi.setStrokeColor("yellow");
+	Roi.setStrokeWidth(2);
+	Overlay.addSelection;
+	run("Select None");
+	Overlay.show;
+}
+
 function addBudResult(x, y, tFrame) {
 	row = nResults;
 	setResult("Event", row, "Bud");
@@ -263,10 +285,10 @@ function addBudResult(x, y, tFrame) {
 	setResult("x", row, x);
 	setResult("y", row, y);
 	setResult("t", row, tFrame);
+	// Keep Results in click order for mother stage (do not re-sort by Cell).
 	Table.sort("t");
-	Table.sort("Cell");
 	updateResults;
-	showStatus("Bud Cell=" + cell + " @(" + x + "," + y + ") t=" + tFrame + "  n=" + nResults);
+	showStatus("Bud Cell=" + cell + " @(" + d2s(x,1) + "," + d2s(y,1) + ") t=" + tFrame + "  n=" + nResults);
 }
 
 function countBudRows() {
@@ -342,13 +364,13 @@ function runMotherStage() {
 		showMessage("Locked", "Mother stage is locked until Stage 1 is finished.");
 		return;
 	}
-	ensureMovieOpen();
+	selectWorkingBrightfield();
 	if (!File.exists(budsCsvPath)) {
 		showMessage("Missing buds CSV", "Expected:\n" + budsCsvPath + "\nFinish Stage 1 first.");
 		return;
 	}
 	selectWindow(movieTitle);
-	totalSlices = nSlices();
+	totalSlices = movieFrameCount();
 
 	csv = File.openAsString(budsCsvPath);
 	csv = replace(csv, "\r\n", "\n");
@@ -389,30 +411,30 @@ function runMotherStage() {
 		if (isNaN(budX) || isNaN(budY) || isNaN(t)) continue;
 
 		frame = round(t);
-		imageJFrame = frame;
-		if (zeroBasedFrames) imageJFrame = frame + 1;
-		if (imageJFrame < 1) imageJFrame = 1;
-		if (imageJFrame > totalSlices) imageJFrame = totalSlices;
-
 		selectWindow(movieTitle);
-		setSlice(imageJFrame);
+		imageJFrame = goToMovieFrame(frame);
+
+		// Show the bud at the exact annotated click location on its birth frame.
+		// Use Overlay (not ROI Manager) so the oval tool for the mother stays free.
 		run("Remove Overlay");
 		makeOval(budX - budRadius, budY - budRadius, 2 * budRadius, 2 * budRadius);
+		Roi.setName("bud");
+		Roi.setStrokeColor("yellow");
+		Roi.setStrokeWidth(2);
 		run("Add Selection...");
 		run("Select None");
 		setTool("oval");
 
 		msg = "STAGE 2 — Mother assignment\n";
 		msg = msg + "Bud row " + i + " / buds CSV\n";
-		msg = msg + "Birth t = " + frame + "  (you may scrub to another frame)\n";
-		msg = msg + "Bud x,y = " + d2s(budX, 1) + ", " + d2s(budY, 1) + "\n\n";
+		msg = msg + "Jumped to birth frame t = " + imageJFrame + "\n";
+		msg = msg + "Yellow circle = bud click at x=" + d2s(budX, 1) + ", y=" + d2s(budY, 1) + "\n\n";
+		msg = msg + "You may scrub to another frame to find the mother.\n";
 		msg = msg + "Draw oval around the MOTHER, then OK.\n";
 		msg = msg + "No ROI = skipped for this bud.";
 		waitForUser("Mother annotation", msg);
 
-		motherSlice = getSliceNumber();
-		motherFrame = motherSlice;
-		if (zeroBasedFrames) motherFrame = motherSlice - 1;
+		motherFrame = currentMovieFrame();
 		hasRoi = selectionType() != -1;
 
 		if (hasRoi) {
@@ -468,13 +490,13 @@ function runPropagateStage() {
 		showMessage("Locked", "Propagation is locked until Stage 2 is finished.");
 		return;
 	}
-	ensureMovieOpen();
+	selectWorkingBrightfield();
 	if (!File.exists(motherCsvPath)) {
 		showMessage("Missing mother CSV", motherCsvPath);
 		return;
 	}
 	selectWindow(movieTitle);
-	totalSlices = nSlices();
+	totalSlices = movieFrameCount();
 	run("ROI Manager...");
 	roiManager("Reset");
 
@@ -570,12 +592,11 @@ function runPropagateStage() {
 		endFrame = anchorFrame + frameAfter;
 
 		for (f = startFrame; f <= endFrame; f++) {
-			imageJFrame = f;
-			if (zeroBasedFrames) imageJFrame = f + 1;
-			if (imageJFrame < 1 || imageJFrame > totalSlices) continue;
+			imageJSlice = pipelineFrameToSlice(f, zeroBasedFrames);
+			if (imageJSlice < 1 || imageJSlice > totalSlices) continue;
 
 			selectWindow(movieTitle);
-			setSlice(imageJFrame);
+			imageJFrame = goToMovieFrame(f);
 			run("Remove Overlay");
 			roiManager("Reset");
 
@@ -673,7 +694,7 @@ function runQcStage() {
 		showMessage("Locked", "QC is locked until Stage 3 is finished.");
 		return;
 	}
-	ensureMovieOpen();
+	selectWorkingBrightfield();
 	if (!File.exists(longCsvPath)) {
 		showMessage("Missing long CSV", longCsvPath);
 		return;
@@ -755,9 +776,8 @@ function runQcStage() {
 		}
 		birthFields = split(lines[birthIndex], ",");
 		anchorFrame = frameFromFields(birthFields, anchorTCol, tCol, annotatedFrameCol, annotatedSliceCol);
-		imageJFrame = pipelineFrameToSlice(anchorFrame, zeroBasedFrames);
 		selectWindow(movieTitle);
-		setSlice(imageJFrame);
+		imageJFrame = goToMovieFrame(anchorFrame);
 		run("Select None");
 		roiManager("Reset");
 		placeRectRoi(birthFields, budRoiXCol, budRoiYCol, budRoiWCol, budRoiHCol, budXCol, budYCol, 8, "bud");
@@ -850,16 +870,107 @@ function ensureMovieOpen() {
 		moviePath = File.openDialog("Choose movie TIFF");
 		if (moviePath == "") exit("No image selected.");
 		open(moviePath);
+		originalTitle = getTitle();
+		if (movieTitle == "") movieTitle = originalTitle;
+	} else {
+		// Do NOT overwrite movieTitle after BF setup — stages 1–4 must stay
+		// on the brightfield working copy, not the multi-channel source.
+		if (originalTitle == "") originalTitle = getTitle();
+		if (movieTitle == "") movieTitle = getTitle();
+		if (bfSetupDone && movieTitle != "" && windowIsOpen(movieTitle)) {
+			selectWindow(movieTitle);
+		}
 	}
-	originalTitle = getTitle();
-	movieTitle = originalTitle;
 	if (moviePath == "") {
 		// best-effort path when image already open
-		moviePath = getDirectory("image") + originalTitle;
+		moviePath = getDirectory("image") + getTitle();
 	}
 	if (outDir == "") outDir = getDirectory("image");
 	if (outDir == "") outDir = getDirectory("home");
 	initOutputPaths();
+}
+
+function selectWorkingBrightfield() {
+	// Prefer the BF working copy created in Stage 0.
+	if (movieTitle != "" && windowIsOpen(movieTitle)) {
+		selectWindow(movieTitle);
+		return;
+	}
+	list = getList("image.titles");
+	for (k = 0; k < list.length; k++) {
+		if (indexOf(list[k], "_brightfield") >= 0) {
+			movieTitle = list[k];
+			selectWindow(movieTitle);
+			bfSetupDone = true;
+			return;
+		}
+	}
+	ensureMovieOpen();
+	if (movieTitle != "" && windowIsOpen(movieTitle)) selectWindow(movieTitle);
+}
+
+// Jump to a pipeline frame on the working BF stack.
+// Uses Stack.setFrame / setPosition when the window is still a hyperstack so
+// the visible plane matches the annotated birth frame (setSlice alone is wrong
+// on CZT hyperstacks).
+function goToMovieFrame(pipelineFrame) {
+	selectWindow(movieTitle);
+	slice = pipelineFrameToSlice(round(pipelineFrame), zeroBasedFrames);
+	if (slice < 1) slice = 1;
+
+	Stack.getDimensions(w, h, c, z, tFrames);
+	if (Stack.isHyperstack) {
+		if (tFrames > 1) {
+			if (slice > tFrames) slice = tFrames;
+			Stack.setPosition(1, 1, slice);
+			return slice;
+		}
+		if (z > 1) {
+			if (slice > z) slice = z;
+			Stack.setPosition(1, slice, 1);
+			return slice;
+		}
+	}
+	total = nSlices();
+	if (total < 1) total = 1;
+	if (slice > total) slice = total;
+	setSlice(slice);
+	return slice;
+}
+
+function currentMovieFrame() {
+	selectWindow(movieTitle);
+	Stack.getDimensions(w, h, c, z, tFrames);
+	if (Stack.isHyperstack && tFrames > 1) {
+		Stack.getPosition(ch, sl, fr);
+		return fr;
+	}
+	return getSliceNumber();
+}
+
+function movieFrameCount() {
+	selectWindow(movieTitle);
+	Stack.getDimensions(w, h, c, z, tFrames);
+	if (Stack.isHyperstack && tFrames > 1) return tFrames;
+	if (Stack.isHyperstack && z > 1 && tFrames <= 1) return z;
+	return nSlices();
+}
+
+// Collapse leftover singleton C/Z hyperstack dims so annotation is a plain T stack.
+function forcePlainTimeStack() {
+	selectWindow(movieTitle);
+	if (!Stack.isHyperstack) return;
+	Stack.getDimensions(w, h, c, z, tFrames);
+	if (c <= 1 && z <= 1 && tFrames >= 1) {
+		run("Hyperstack to Stack");
+		return;
+	}
+	if (tFrames > 1) {
+		run("Reduce Dimensionality...", "frames keep");
+	}
+	if (Stack.isHyperstack) {
+		run("Hyperstack to Stack");
+	}
 }
 
 function suggestOutDir() {
@@ -974,16 +1085,18 @@ function runBrightfieldSetup() {
 	}
 	selectWindow(bfName);
 	movieTitle = bfName;
+	forcePlainTimeStack();
 	bfCopyPath = outDir + bfName + ".tif";
 	if (saveCopy) {
 		saveAs("Tiff", bfCopyPath);
 		// saveAs may rename window to filename
 		movieTitle = getTitle();
+		forcePlainTimeStack();
 	}
 	bfSetupDone = true;
 	showStatus(
 		"BF setup done: channel " + brightfieldChannel +
-		" → " + movieTitle + " (" + nSlices() + " frames)"
+		" → " + movieTitle + " (" + movieFrameCount() + " frames)"
 	);
 }
 
@@ -1004,11 +1117,8 @@ function extractHyperstackChannel(bfName, channel1based, zPlane1based) {
 		if (nT > 1) args = args + " frames=1-" + nT;
 		run("Duplicate...", args);
 		selectWindow(bfName);
-		// Ensure a plain T stack for annotation (drop leftover singleton C/Z).
-		Stack.getDimensions(w2, h2, c2, z2, t2);
-		if (c2 > 1 || z2 > 1) {
-			run("Reduce Dimensionality...", "frames keep");
-		}
+		movieTitle = bfName;
+		forcePlainTimeStack();
 		return;
 	}
 	// Fallback: duplicate whole stack

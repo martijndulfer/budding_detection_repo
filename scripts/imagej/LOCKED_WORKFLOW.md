@@ -51,9 +51,12 @@ You can also run **Locked GT: Setup brightfield channel** on its own.
 
 ## Stage 1 — Buds
 
+Select the blue **Locked GT Bud Tool** in the toolbar.
+
 | Action | How |
 |--------|-----|
-| Add bud | Click the bud tool, or press **`a`** at the cursor |
+| Add bud | **Click** or **Ctrl+click** on the bud (immediate; no separate `[a]`) |
+| Add bud (alt) | Press **`a`** with the cursor over the bud |
 | Undo last bud | **`u`** |
 | Not a bud (exclusion) | **`n`** |
 | Settings (Cell, radii, out dir) | **`s`** |
@@ -72,8 +75,10 @@ on every click (unlike using `[n]`/`[p]` in the old bud macro).
 Guided loop identical in behaviour to
 `annotate_mother_centroids_from_bud_csv.ijm`:
 
-- Jumps to birth frame, shows bud oval
-- You may scrub to another frame before drawing the mother
+- Selects the brightfield working copy (not the multi-channel source)
+- Jumps to the bud’s birth frame via `Stack.setFrame` / plain `setSlice`
+- Draws a **yellow overlay circle at the exact bud click (x, y)**
+- You may scrub to another frame before drawing the mother oval
 - OK with ROI → `mother_anchored`; OK with no ROI → `skipped`
 
 Writes: `mother_centroid_annotations.csv`
