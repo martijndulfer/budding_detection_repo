@@ -16,7 +16,7 @@ The historical workflow is five separate macros. This file runs the same
 scientific steps in one place with **hard stage locks**:
 
 ```text
-1 Buds  →  2 Mothers  →  3 Propagate  →  4 QC
+0 Setup BF  →  1 Buds  →  2 Mothers  →  3 Propagate  →  4 QC
 ```
 
 You cannot open mother / propagate / QC actions until the previous stage is
@@ -29,8 +29,25 @@ death / washed hotkeys from `bud_annotation.ijm` are omitted).
 2. **Plugins → Macros → Install…**
 3. Select  
    `…/budding_detection_repo/scripts/imagej/manual_budding_gt_locked.ijm`
-4. Open your brightfield movie stack.
+4. Open your multi-channel (or single-channel) movie stack.
 5. **Plugins → Macros → Locked GT: 0 Start / resume workflow**
+
+## Stage 0 — Brightfield setup
+
+Before annotation, the macro asks which channel holds brightfield, then
+**duplicates only that channel** into a working stack named
+`<movie>_brightfield`. All later stages use this copy; the original movie
+is left unchanged.
+
+| Setting | Meaning |
+|---------|---------|
+| Stack layout | Hyperstack (C), interleaved TC pages, or already single-channel |
+| Number of channels | Confirmed by you |
+| Brightfield channel | **1-based** ImageJ index (channel 1 = pipeline index 0) |
+| Z-plane | For hyperstacks with Z |
+| Save TIFF | Optional write of `<movie>_brightfield.tif` into the output dir |
+
+You can also run **Locked GT: Setup brightfield channel** on its own.
 
 ## Stage 1 — Buds
 

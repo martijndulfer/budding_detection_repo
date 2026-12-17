@@ -17,6 +17,7 @@ Optional Napari frontends (do not replace these macros):
 **`manual_budding_gt_locked.ijm`** consolidates the five historical macros into one
 locked pipeline (original `.ijm` files are left untouched):
 
+0. **Setup BF** — choose brightfield channel; duplicate it to `<movie>_brightfield`
 1. **Buds only** — click / `[a]` budding events (no cytokinesis/death/washed); optional `[n]` not-a-bud
 2. **Mothers** — unlocks only after Stage 1 is finished (`[f]`)
 3. **Propagate** — sequential ROI review over `[t−3, t+5]`

@@ -11,20 +11,23 @@
 // This file is ADDITIVE. It does not modify or replace the original macros.
 //
 // Stage lock (cannot skip ahead):
+//   0  Setup brightfield channel  → working single-channel copy
 //   1  Budding-event discovery   → early_manual_buds.csv (+ optional exclusions)
 //   2  Mother assignment         → mother_centroid_annotations.csv
 //   3  ROI propagation           → bud_mother_rois_propagated_long.csv
 //   4  QC / mother-ranker scope  → annotation_status on the long CSV
 //
 // Frame convention: 1-based (first movie slice = t 1), matching the pipeline.
+// Channel convention in dialogs: 1-based ImageJ (channel 1 = pipeline index 0).
 //
 // Install: Plugins > Macros > Install… → this file
-// Start:   Plugins > Macros > Locked GT: 0 Start / resume workflow
+// Start:   Plugins > Macros → Locked GT: 0 Start / resume workflow
 
 // ---------------- GLOBAL STATE ----------------
-var stage = 1;                 // 1..4
+var stage = 1;                 // 1..4 after setup
 var cell = 0;                  // optional legacy Cell field (manual; not auto-incremented per bud)
-var channels = 1;              // brightfield stacks are usually single-channel here
+var channels = 1;              // channels in the opened movie (detected / confirmed)
+var brightfieldChannel = 1;    // 1-based ImageJ channel used for annotation
 var budRadius = 8;
 var defaultMotherRadius = 10;
 var zeroBasedFrames = false;
@@ -35,13 +38,16 @@ var scopeIn = "mother_anchored";
 var scopeOut = "out_of_scope_mother_ranker";
 
 var moviePath = "";
-var movieTitle = "";
+var originalTitle = "";        // multi-channel source movie
+var movieTitle = "";           // working brightfield copy used by stages 1–4
+var bfCopyPath = "";           // optional saved TIFF of the BF copy
 var outDir = "";
 var budsCsvPath = "";
 var motherCsvPath = "";
 var longCsvPath = "";
 var exclusionsCsvPath = "";
 var nextExclusionId = 1;
+var bfSetupDone = false;
 
 var motherLines = newArray(0); // cached CSV lines for stages 2–4
 var motherHeader = "";
@@ -54,17 +60,20 @@ macro "Locked GT: 0 Start / resume workflow" {
 	ensureMovieOpen();
 	Dialog.create("Manual budding GT — locked workflow");
 	Dialog.addMessage(
-		"Stages are locked in order:\n" +
-		"  1 Buds  →  2 Mothers  →  3 Propagate  →  4 QC\n\n" +
-		"Bud stage keeps ONLY budding-event clicks (no cytokinesis/death/washed).\n" +
-		"Finish each stage explicitly before the next unlocks."
+		"Required order:\n" +
+		"  0 Setup BF channel → 1 Buds → 2 Mothers → 3 Propagate → 4 QC\n\n" +
+		"Setup extracts a single-channel brightfield copy; all later stages\n" +
+		"use that copy only (original multi-channel movie is left alone).\n" +
+		"Bud stage keeps ONLY budding-event clicks."
 	);
-	Dialog.addNumber("Start at stage (1-4)", stage);
+	Dialog.addCheckbox("Run brightfield channel setup first", true);
+	Dialog.addNumber("Resume annotation stage (1-4)", stage);
 	Dialog.addString("Output directory", suggestOutDir(), 60);
 	Dialog.addNumber("Default bud radius (px)", budRadius);
 	Dialog.addNumber("Default mother radius (px)", defaultMotherRadius);
 	Dialog.addNumber("Legacy Cell value", cell);
 	Dialog.show();
+	doSetup = Dialog.getCheckbox();
 	stage = round(Dialog.getNumber());
 	if (stage < 1) stage = 1;
 	if (stage > 4) stage = 4;
@@ -74,17 +83,34 @@ macro "Locked GT: 0 Start / resume workflow" {
 	defaultMotherRadius = Dialog.getNumber();
 	cell = round(Dialog.getNumber());
 	initOutputPaths();
+
+	if (doSetup || !bfSetupDone) {
+		runBrightfieldSetup();
+	} else {
+		// Resume: require the active window to be the BF working copy.
+		movieTitle = getTitle();
+		if (indexOf(movieTitle, "_brightfield") < 0) {
+			ok = getBoolean(
+				"Active image is not a '_brightfield' copy:\n" + movieTitle +
+				"\n\nRun brightfield setup now?"
+			);
+			if (ok) runBrightfieldSetup();
+			else bfSetupDone = true;
+		} else bfSetupDone = true;
+	}
+	if (!bfSetupDone) exit("Brightfield setup was cancelled.");
+
+	selectWindow(movieTitle);
 	showStageBanner();
 	if (stage == 1) {
 		run("Clear Results");
 		setTool("point");
 		showMessage(
 			"Stage 1 — Buds",
-			"Open/keep the brightfield stack active.\n\n" +
+			"Working stack (brightfield copy):\n" + movieTitle + "\n\n" +
 			"  Click tool or [a]  = add budding event at cursor\n" +
 			"  [u]                = undo last bud row\n" +
 			"  [n]                = mark NOT a bud (exclusion)\n" +
-			"  [Shift+u]          = undo last exclusion row\n" +
 			"  [s]                = settings (Cell, radii)\n" +
 			"  [f]                = FINISH buds → unlock mothers\n\n" +
 			"Will write:\n" + budsCsvPath
@@ -98,11 +124,31 @@ macro "Locked GT: 0 Start / resume workflow" {
 	}
 }
 
+macro "Locked GT: Setup brightfield channel" {
+	ensureMovieOpen();
+	if (outDir == "") {
+		outDir = suggestOutDir();
+		if (!endsWith(outDir, File.separator)) outDir = outDir + File.separator;
+	}
+	initOutputPaths();
+	runBrightfieldSetup();
+	if (bfSetupDone) {
+		showMessage(
+			"Brightfield ready",
+			"Working copy:\n" + movieTitle + "\n\n" +
+			"Saved (if chosen):\n" + bfCopyPath + "\n\n" +
+			"Continue with: Locked GT: 0 Start / resume workflow"
+		);
+	}
+}
+
 macro "Locked GT: Show status [h]" {
 	showStageBanner();
 	help =
-		"Stage " + stage + " / 4\n" +
-		"Movie: " + movieTitle + "\n" +
+		"Annotation stage " + stage + " / 4\n" +
+		"Original: " + originalTitle + "\n" +
+		"BF channel (1-based): " + brightfieldChannel + "\n" +
+		"Working BF copy: " + movieTitle + "\n" +
 		"Out: " + outDir + "\n\n" +
 		"Shortcuts (stage-gated):\n" +
 		"  [h] status/help\n" +
@@ -792,7 +838,11 @@ function requireStage(need, actionName) {
 
 function showStageBanner() {
 	names = newArray("", "1 BUDS", "2 MOTHERS", "3 PROPAGATE", "4 QC");
-	showStatus("Locked GT — " + names[stage] + " | " + movieTitle);
+	showStatus(
+		"Locked GT — " + names[stage] +
+		" | BF ch " + brightfieldChannel +
+		" | " + movieTitle
+	);
 }
 
 function ensureMovieOpen() {
@@ -801,10 +851,11 @@ function ensureMovieOpen() {
 		if (moviePath == "") exit("No image selected.");
 		open(moviePath);
 	}
-	movieTitle = getTitle();
+	originalTitle = getTitle();
+	movieTitle = originalTitle;
 	if (moviePath == "") {
 		// best-effort path when image already open
-		moviePath = getDirectory("image") + movieTitle;
+		moviePath = getDirectory("image") + originalTitle;
 	}
 	if (outDir == "") outDir = getDirectory("image");
 	if (outDir == "") outDir = getDirectory("home");
@@ -824,6 +875,206 @@ function initOutputPaths() {
 	motherCsvPath = outDir + "mother_centroid_annotations.csv";
 	longCsvPath = outDir + "bud_mother_rois_propagated_long.csv";
 	exclusionsCsvPath = outDir + "manual_bud_like_exclusions.csv";
+	bfCopyPath = outDir + stripExtension(originalTitle) + "_brightfield.tif";
+}
+
+// ------------------------------------------------------------
+// STAGE 0 — Brightfield channel setup
+// ------------------------------------------------------------
+
+function runBrightfieldSetup() {
+	selectWindow(originalTitle);
+	// ImageJ: width, height, channels, slices(Z), frames(T)
+	Stack.getDimensions(width, height, nCh, nZ, nT);
+	isHyper = Stack.isHyperstack || (nCh > 1);
+
+	guessChannels = nCh;
+	if (guessChannels < 1) guessChannels = 1;
+	layoutDefault = "Hyperstack / composite (C dimension)";
+	if (!isHyper && nSlices() > 1) {
+		// Likely a flat TC-interleaved page stack
+		layoutDefault = "Interleaved pages (T then C, or flat stack)";
+		guessChannels = channels;
+		if (guessChannels < 1) guessChannels = 3;
+	}
+	if (nSlices() == 1 && nCh <= 1) {
+		layoutDefault = "Already single-channel";
+		guessChannels = 1;
+	}
+
+	Dialog.create("Stage 0 — Brightfield channel setup");
+	Dialog.addMessage(
+		"Source movie: " + originalTitle + "\n" +
+		"Detected (W×H×C×Z×T): " + width + "×" + height + "×" + nCh + "×" + nZ + "×" + nT + "\n" +
+		"Total slices in window: " + nSlices() + "\n\n" +
+		"Choose the channel that holds brightfield.\n" +
+		"Channel numbering is 1-based (ImageJ). Channel 1 = pipeline index 0.\n" +
+		"A single-channel working copy will be created for annotation."
+	);
+	Dialog.addChoice(
+		"Stack layout",
+		newArray(
+			"Hyperstack / composite (C dimension)",
+			"Interleaved pages (TC: frame blocks of C pages)",
+			"Already single-channel"
+		),
+		layoutDefault
+	);
+	Dialog.addNumber("Number of channels", guessChannels);
+	Dialog.addNumber("Brightfield channel (1-based)", brightfieldChannel);
+	Dialog.addNumber("Z-plane (1-based, hyperstacks with Z)", 1);
+	Dialog.addCheckbox("Save brightfield copy as TIFF in output dir", true);
+	Dialog.show();
+
+	layout = Dialog.getChoice();
+	channels = round(Dialog.getNumber());
+	brightfieldChannel = round(Dialog.getNumber());
+	zPlane = round(Dialog.getNumber());
+	saveCopy = Dialog.getCheckbox();
+
+	if (channels < 1) {
+		showMessage("Invalid channels", "Number of channels must be >= 1.");
+		bfSetupDone = false;
+		return;
+	}
+	if (brightfieldChannel < 1 || brightfieldChannel > channels) {
+		showMessage(
+			"Invalid brightfield channel",
+			"Brightfield channel must be between 1 and " + channels + "."
+		);
+		bfSetupDone = false;
+		return;
+	}
+	if (zPlane < 1) zPlane = 1;
+
+	bfName = stripExtension(originalTitle) + "_brightfield";
+	// Close a previous working copy with the same name if present.
+	if (isOpen(bfName)) {
+		selectWindow(bfName);
+		close();
+	}
+	selectWindow(originalTitle);
+
+	if (layout == "Already single-channel") {
+		run("Duplicate...", "title=" + bfName + " duplicate");
+	} else if (layout == "Hyperstack / composite (C dimension)") {
+		extractHyperstackChannel(bfName, brightfieldChannel, zPlane);
+	} else {
+		extractInterleavedChannel(bfName, channels, brightfieldChannel);
+	}
+
+	if (!isOpen(bfName)) {
+		showMessage("Setup failed", "Could not create brightfield copy '" + bfName + "'.");
+		bfSetupDone = false;
+		return;
+	}
+	selectWindow(bfName);
+	movieTitle = bfName;
+	bfCopyPath = outDir + bfName + ".tif";
+	if (saveCopy) {
+		saveAs("Tiff", bfCopyPath);
+		// saveAs may rename window to filename
+		movieTitle = getTitle();
+	}
+	bfSetupDone = true;
+	showStatus(
+		"BF setup done: channel " + brightfieldChannel +
+		" → " + movieTitle + " (" + nSlices() + " frames)"
+	);
+}
+
+function extractHyperstackChannel(bfName, channel1based, zPlane1based) {
+	selectWindow(originalTitle);
+	Stack.getDimensions(width, height, nCh, nZ, nT);
+	if (nCh < 1) nCh = 1;
+	if (channel1based > nCh) {
+		exit("Brightfield channel " + channel1based + " > detected C=" + nCh);
+	}
+	if (nZ < 1) nZ = 1;
+	if (zPlane1based > nZ) zPlane1based = 1;
+
+	// Prefer Duplicate with channel/z filters when hyperstack.
+	if (Stack.isHyperstack || nCh > 1 || nZ > 1) {
+		args = "title=" + bfName + " duplicate channels=" + channel1based;
+		if (nZ > 1) args = args + " slices=" + zPlane1based;
+		if (nT > 1) args = args + " frames=1-" + nT;
+		run("Duplicate...", args);
+		selectWindow(bfName);
+		// Ensure a plain T stack for annotation (drop leftover singleton C/Z).
+		Stack.getDimensions(w2, h2, c2, z2, t2);
+		if (c2 > 1 || z2 > 1) {
+			run("Reduce Dimensionality...", "frames keep");
+		}
+		return;
+	}
+	// Fallback: duplicate whole stack
+	run("Duplicate...", "title=" + bfName + " duplicate");
+}
+
+function extractInterleavedChannel(bfName, nChannels, channel1based) {
+	selectWindow(originalTitle);
+	total = nSlices();
+	getDimensions(width, height, junkC, junkS, junkF);
+	bitDepth = bitDepth();
+	if (total < nChannels) {
+		exit("Stack has " + total + " slices but nChannels=" + nChannels);
+	}
+	nFrames = floor(total / nChannels);
+	remainder = total - nFrames * nChannels;
+	if (remainder != 0) {
+		cont = getBoolean(
+			"Incomplete interleaved stack:\n" +
+			total + " pages, " + nChannels + " channels → " +
+			nFrames + " full frames, remainder " + remainder + ".\n\n" +
+			"Extract brightfield channel " + channel1based +
+			" for the " + nFrames + " complete frames only?\n" +
+			"(Does not assume the missing page is at the end for incomplete channel sets.)"
+		);
+		if (!cont) {
+			bfSetupDone = false;
+			exit("Brightfield setup cancelled (incomplete interleaved stack).");
+		}
+	}
+	if (nFrames < 1) exit("No complete frames to extract.");
+
+	type = "8-bit";
+	if (bitDepth == 16) type = "16-bit";
+	else if (bitDepth == 32) type = "32-bit";
+	else if (bitDepth == 24) type = "RGB";
+
+	setBatchMode(true);
+	newImage(bfName, type + " black", width, height, nFrames);
+	for (t = 0; t < nFrames; t++) {
+		srcSlice = t * nChannels + channel1based;
+		if (srcSlice > total) {
+			setBatchMode(false);
+			exit("Missing page " + srcSlice + " for frame " + (t + 1) + " channel " + channel1based);
+		}
+		selectWindow(originalTitle);
+		setSlice(srcSlice);
+		run("Select All");
+		run("Copy");
+		selectWindow(bfName);
+		setSlice(t + 1);
+		run("Paste");
+		run("Select None");
+	}
+	setBatchMode(false);
+	selectWindow(bfName);
+}
+
+function stripExtension(name) {
+	dot = lastIndexOf(name, ".");
+	if (dot > 0) return substring(name, 0, dot);
+	return name;
+}
+
+function isOpen(title) {
+	list = getList("image.titles");
+	for (k = 0; k < list.length; k++) {
+		if (list[k] == title) return true;
+	}
+	return false;
 }
 
 function findColumn(headers, name) {
