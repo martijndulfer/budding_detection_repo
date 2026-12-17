@@ -57,7 +57,7 @@ full bud+mother schema.
 | `t` / `anchor_t` | Bud birth frame (1-based) |
 | `annotated_frame` | Frame of this row (1-based; equals `annotated_slice`) |
 | `annotated_slice` | ImageJ stack slice (1-based; same as pipeline `frame`) |
-| `bud_status` | `bud_roi` from birth onward; `not_saved_pre_birth` before |
+| `bud_status` | `bud_roi` from birth onward; `not_saved_pre_birth` before (locked macro still preloads/saves bud geometry pre-birth for sequential tracking) |
 | `mother_status_frame` | `mother_roi` when saved on that frame |
 | `annotation_status` | Review scope for Step 8 ranker (`mother_anchored` or `out_of_scope_mother_ranker`) |
 

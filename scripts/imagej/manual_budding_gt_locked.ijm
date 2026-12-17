@@ -52,6 +52,10 @@ var bfSetupDone = false;
 var motherLines = newArray(0); // cached CSV lines for stages 2–4
 var motherHeader = "";
 
+// Enter-to-accept while a guided frame loop is waiting (propagate / mother).
+var waitingForAccept = false;
+var acceptPending = false;
+
 // ============================================================
 // ENTRY / NAVIGATION
 // ============================================================
@@ -160,6 +164,7 @@ macro "Locked GT: Show status [h]" {
 		"  [a] add bud at cursor (stage 1)\n" +
 		"  [u] undo last bud (stage 1)\n" +
 		"  [n] not-a-bud exclusion (stage 1)\n" +
+		"  [enter] accept current mother/propagate frame\n" +
 		"  [f] finish current stage / continue\n" +
 		"  [s] settings\n";
 	showMessage("Locked GT help", help);
@@ -232,6 +237,11 @@ macro "Locked GT: Finish stage / continue [f]" {
 	else if (stage == 2) showMessage("Stage 2 runs as a guided loop. Use Start/resume if interrupted.");
 	else if (stage == 3) showMessage("Stage 3 runs as a guided loop. Use Start/resume if interrupted.");
 	else if (stage == 4) showMessage("Stage 4 runs as a guided loop. Use Start/resume if interrupted.");
+}
+
+// Accept the current guided-frame prompt (works while wait() is polling).
+macro "Locked GT: Accept [enter]" {
+	if (waitingForAccept) acceptPending = true;
 }
 
 function finishBudsStage() {
@@ -430,9 +440,9 @@ function runMotherStage() {
 		msg = msg + "Jumped to birth frame t = " + imageJFrame + "\n";
 		msg = msg + "Yellow circle = bud click at x=" + d2s(budX, 1) + ", y=" + d2s(budY, 1) + "\n\n";
 		msg = msg + "You may scrub to another frame to find the mother.\n";
-		msg = msg + "Draw oval around the MOTHER, then OK.\n";
-		msg = msg + "No ROI = skipped for this bud.";
-		waitForUser("Mother annotation", msg);
+		msg = msg + "Draw oval around the MOTHER, then press ENTER.\n";
+		msg = msg + "No ROI + ENTER = skipped for this bud.";
+		waitForAccept("Mother annotation", msg);
 
 		motherFrame = currentMovieFrame();
 		hasRoi = selectionType() != -1;
@@ -600,16 +610,15 @@ function runPropagateStage() {
 			run("Remove Overlay");
 			roiManager("Reset");
 
-			hasBudRoi = 0;
-			if (f >= anchorFrame) {
-				makeOval(lastBudX - lastBudR, lastBudY - lastBudR, 2 * lastBudR, 2 * lastBudR);
-				roiManager("Add");
-				roiManager("Select", 0);
-				roiManager("Rename", "bud");
-				hasBudRoi = 1;
-			}
-			motherIndex = 0;
-			if (hasBudRoi == 1) motherIndex = 1;
+			// Always preload BOTH bud and mother ROIs across the full window
+			// [t−frameBefore, t+frameAfter], including pre-birth frames.
+			makeOval(lastBudX - lastBudR, lastBudY - lastBudR, 2 * lastBudR, 2 * lastBudR);
+			roiManager("Add");
+			roiManager("Select", 0);
+			roiManager("Rename", "bud");
+			hasBudRoi = 1;
+			motherIndex = 1;
+
 			makeOval(lastMotherX - lastMotherR, lastMotherY - lastMotherR, 2 * lastMotherR, 2 * lastMotherR);
 			roiManager("Add");
 			roiManager("Select", motherIndex);
@@ -621,12 +630,13 @@ function runPropagateStage() {
 			msg = "STAGE 3 — Propagate ROIs\n";
 			msg = msg + "Source row " + i + "\n";
 			msg = msg + "Birth t = " + anchorFrame + "   current = " + f + "\n\n";
-			msg = msg + "Adjust preloaded ROIs if needed, then OK.\n";
+			msg = msg + "ROI Manager: 0 = bud, 1 = mother (both preloaded).\n";
+			msg = msg + "Adjust if needed, then press ENTER to accept.\n";
 			msg = msg + "(Sequential: next frame starts from your last confirmed geometry.)";
-			waitForUser("Propagate", msg);
+			waitForAccept("Propagate", msg);
 
 			budXFrame = ""; budYFrame = ""; brx = ""; bry = ""; brw = ""; brh = ""; budRFrame = "";
-			budStatus = "not_saved_pre_birth";
+			budStatus = "missing";
 			motherXFrame = ""; motherYFrame = ""; mrx = ""; mry = ""; mrw = ""; mrh = ""; motherRFrame = "";
 			motherStatusFrame = "missing";
 
@@ -639,7 +649,10 @@ function runPropagateStage() {
 					budXFrame = brx + brw / 2;
 					budYFrame = bry + brh / 2;
 					budRFrame = 0.5 * maxOf(brw, brh);
-					budStatus = "bud_roi";
+					// Schema: bud_roi from birth onward; pre-birth still stores geometry
+					// so sequential tracking works, tagged not_saved_pre_birth.
+					if (f >= anchorFrame) budStatus = "bud_roi";
+					else budStatus = "not_saved_pre_birth";
 					lastBudX = budXFrame;
 					lastBudY = budYFrame;
 					lastBudR = budRFrame;
@@ -854,6 +867,24 @@ function requireStage(need, actionName) {
 		"Finish earlier stages in order (buds → mothers → propagate → QC)."
 	);
 	return false;
+}
+
+// Block until Locked GT: Accept [enter] fires. ImageJ yields during wait(),
+// so the Enter macro can set acceptPending while ROIs are being edited.
+function waitForAccept(title, msg) {
+	acceptPending = false;
+	waitingForAccept = true;
+	print("---- " + title + " ----");
+	print(msg);
+	print("Press ENTER to accept.");
+	showStatus(title + " — adjust ROIs, then press ENTER");
+	selectWindow(movieTitle);
+	while (!acceptPending) {
+		wait(40);
+	}
+	waitingForAccept = false;
+	acceptPending = false;
+	showStatus(title + " — accepted");
 }
 
 function showStageBanner() {

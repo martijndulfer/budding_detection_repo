@@ -79,14 +79,17 @@ Guided loop identical in behaviour to
 - Jumps to the bud’s birth frame via `Stack.setFrame` / plain `setSlice`
 - Draws a **yellow overlay circle at the exact bud click (x, y)**
 - You may scrub to another frame before drawing the mother oval
-- OK with ROI → `mother_anchored`; OK with no ROI → `skipped`
+- Press **Enter** with a mother ROI → `mother_anchored`; Enter with no ROI → `skipped`
 
 Writes: `mother_centroid_annotations.csv`
 
 ## Stage 3 — Propagate
 
 Same sequential `lastBud*` / `lastMother*` behaviour as
-`propagate_existing_bud_mother_rois.ijm` over **`[t−3, t+5]`**.
+`propagate_existing_bud_mother_rois.ijm` over **`[t−3, t+5]`**, with both
+**bud and mother** ROIs preloaded on every frame (including pre-birth).
+
+Press **Enter** to accept the current frame (no OK click required).
 
 Writes: `bud_mother_rois_propagated_long.csv`
 
