@@ -23,6 +23,8 @@ locked pipeline (original `.ijm` files are left untouched):
 3. **Propagate** — sequential ROI review over `[t−3, t+5]`
 4. **QC** — mother-ranker scope (`mother_anchored` / `out_of_scope_mother_ranker`)
 
+Stage 1: select **Locked GT Bud Tool**, then **click** or **Ctrl+click** to add a bud (or press `[a]`). Stage 2 jumps to the birth frame and draws a yellow circle at the bud click before you draw the mother.
+
 Install that one file, then run **Locked GT: 0 Start / resume workflow**.
 
 Outputs (same filenames as the historical macros):
