@@ -268,11 +268,96 @@ class ManualAnnotationController:
         self.mother_shapes.data = data_mother
 
     # ---------------------------------------------------------------- stages
+    def _stage_order(self) -> list[Stage]:
+        return [Stage.EVENTS, Stage.MOTHERS, Stage.PROPAGATE, Stage.REVIEW]
+
+    def _can_enter_stage(self, stage: Stage) -> tuple[bool, str]:
+        """Locked progression: buds → mothers → propagate → QC."""
+        mode = self.store.project_mode
+        events = self.store.active_events()
+        n = len(events)
+        if stage is Stage.EVENTS:
+            return True, ""
+        if stage is Stage.MOTHERS:
+            if mode is ProjectMode.BUD_ONLY:
+                return False, "Project mode bud_only — mother stage disabled"
+            if n < 1:
+                return False, "Annotate at least one budding event before mothers"
+            return True, ""
+        if stage is Stage.PROPAGATE:
+            if mode is ProjectMode.BUD_ONLY:
+                return False, "Project mode bud_only — propagation disabled"
+            if n < 1:
+                return False, "No budding events to propagate"
+            for _, ev in events.iterrows():
+                if str(ev["mother_status"]) == MotherStatus.UNASSIGNED.value:
+                    return (
+                        False,
+                        f"Assign mother for all events first (event {int(ev['event_id'])} unassigned)",
+                    )
+                if str(ev["confidence"]) == Confidence.UNASSIGNED.value:
+                    return (
+                        False,
+                        f"Set confidence for all events first (event {int(ev['event_id'])})",
+                    )
+            return True, ""
+        if stage is Stage.REVIEW:
+            if mode is ProjectMode.BUD_ONLY:
+                return n >= 1, "Annotate buds first" if n < 1 else ""
+            if mode is ProjectMode.BUD_MOTHER:
+                ok, msg = self._can_enter_stage(Stage.PROPAGATE)
+                return ok, msg if not ok else ""
+            # complete mode: require propagation seeded for every event
+            ok, msg = self._can_enter_stage(Stage.PROPAGATE)
+            if not ok:
+                return ok, msg
+            from .workflow import propagation_summary
+
+            for _, ev in events.iterrows():
+                eid = int(ev["event_id"])
+                summary = propagation_summary(self.store, eid)
+                if summary["bud"]["missing_rows"] > 0:
+                    return False, f"Initialize/review propagation for event {eid} first"
+            return True, ""
+        return False, f"Unknown stage {stage}"
+
     def goto_stage(self, stage: Stage) -> None:
+        ok, msg = self._can_enter_stage(stage)
+        if not ok:
+            self.info(f"Stage locked: {msg}")
+            return
+        # Disallow skipping more than one step ahead from current.
+        order = self._stage_order()
+        cur = self.store.stage
+        if stage in order and cur in order:
+            if order.index(stage) > order.index(cur) + 1:
+                self.info(
+                    "Stages are locked in order: buds → mothers → propagate → QC. "
+                    "Finish the current stage first."
+                )
+                return
         self._persist_active_edits()
         self._clear_pending_on_stage_change(stage)
         self.store.set_stage(stage)
         self.refresh()
+
+    def advance_stage(self) -> None:
+        """Finish-current / continue to the next locked stage."""
+        order = self._stage_order()
+        cur = self.store.stage
+        if cur not in order:
+            return
+        idx = order.index(cur)
+        if idx >= len(order) - 1:
+            self.info("Already at final QC stage")
+            return
+        nxt = order[idx + 1]
+        ok, msg = self._can_enter_stage(nxt)
+        if not ok:
+            self.info(f"Cannot advance: {msg}")
+            return
+        self.goto_stage(nxt)
+        self.info(f"Advanced to stage {nxt.value}")
 
     def _clear_pending_on_stage_change(self, stage: Stage) -> None:
         if stage is not Stage.MOTHERS:
@@ -641,6 +726,10 @@ def build_controls(controller: ManualAnnotationController) -> Any:
     def stage4() -> None:
         controller.goto_stage(Stage.REVIEW)
 
+    @magicgui(call_button="Finish stage → next")
+    def adv() -> None:
+        controller.advance_stage()
+
     @magicgui(call_button="Capture temp bud")
     def cap_bud() -> None:
         controller.capture_temp_bud()
@@ -738,7 +827,7 @@ def build_controls(controller: ManualAnnotationController) -> Any:
     panel = Container(
         widgets=[
             help_label,
-            stage1, stage2, stage3, stage4,
+            stage1, stage2, stage3, stage4, adv,
             cap_bud, add_ev, del_ev, rev_fr,
             cap_mo, mo_pc, mo_pa, mo_ac, mo_aa,
             init_p, tog, conf, abs_, cpy, rst,

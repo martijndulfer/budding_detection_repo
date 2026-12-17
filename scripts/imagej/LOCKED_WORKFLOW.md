@@ -1,0 +1,83 @@
+# Locked ImageJ budding GT workflow
+
+File: `manual_budding_gt_locked.ijm`
+
+This is a **separate** macro. It does not modify:
+
+- `bud_annotation.ijm`
+- `annotate_mother_centroids_from_bud_csv.ijm`
+- `propagate_existing_bud_mother_rois.ijm`
+- `mark_mother_ranker_scope_from_propagated_long.ijm`
+- `bud_like_exclusion_annotation.ijm`
+
+## Why
+
+The historical workflow is five separate macros. This file runs the same
+scientific steps in one place with **hard stage locks**:
+
+```text
+1 Buds  →  2 Mothers  →  3 Propagate  →  4 QC
+```
+
+You cannot open mother / propagate / QC actions until the previous stage is
+finished. Stage 1 keeps **only budding-event** annotation (the cytokinesis /
+death / washed hotkeys from `bud_annotation.ijm` are omitted).
+
+## Install (local Ubuntu / Fiji)
+
+1. Open Fiji.
+2. **Plugins → Macros → Install…**
+3. Select  
+   `…/budding_detection_repo/scripts/imagej/manual_budding_gt_locked.ijm`
+4. Open your brightfield movie stack.
+5. **Plugins → Macros → Locked GT: 0 Start / resume workflow**
+
+## Stage 1 — Buds
+
+| Action | How |
+|--------|-----|
+| Add bud | Click the bud tool, or press **`a`** at the cursor |
+| Undo last bud | **`u`** |
+| Not a bud (exclusion) | **`n`** |
+| Settings (Cell, radii, out dir) | **`s`** |
+| Finish buds → unlock mothers | **`f`** |
+
+Writes:
+
+- `early_manual_buds.csv` — `Event,Cell,x,y,t` (Event always `Bud`)
+- `manual_bud_like_exclusions.csv` — optional precision exclusions
+
+`Cell` is a legacy optional field from settings; it is **not** auto-incremented
+on every click (unlike using `[n]`/`[p]` in the old bud macro).
+
+## Stage 2 — Mothers
+
+Guided loop identical in behaviour to
+`annotate_mother_centroids_from_bud_csv.ijm`:
+
+- Jumps to birth frame, shows bud oval
+- You may scrub to another frame before drawing the mother
+- OK with ROI → `mother_anchored`; OK with no ROI → `skipped`
+
+Writes: `mother_centroid_annotations.csv`
+
+## Stage 3 — Propagate
+
+Same sequential `lastBud*` / `lastMother*` behaviour as
+`propagate_existing_bud_mother_rois.ijm` over **`[t−3, t+5]`**.
+
+Writes: `bud_mother_rois_propagated_long.csv`
+
+## Stage 4 — QC
+
+Same scope dialog as `mark_mother_ranker_scope_from_propagated_long.ijm`:
+
+- keep in scope → `annotation_status=mother_anchored`
+- out of scope → `out_of_scope_mother_ranker`
+
+Updates the long CSV in place.
+
+## Resume
+
+If you interrupt after a stage CSV exists, run **Start / resume** and set the
+stage number to continue (2, 3, or 4). Stage locks still apply for shortcuts.

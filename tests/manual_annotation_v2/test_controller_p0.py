@@ -97,6 +97,8 @@ def test_mark_absent_uses_displayed_frame(ctrl) -> None:
         mother_roi=EllipseRoi.from_center(20, 20),
     )
     initialize_propagation(store, eid)
+    # Locked stages: advance one step at a time.
+    controller.goto_stage(Stage.MOTHERS)
     controller.goto_stage(Stage.PROPAGATE)
     controller.prop_object = ObjectType.BUD
     # Simulate Napari slider at frame 12 (0-based index 11)

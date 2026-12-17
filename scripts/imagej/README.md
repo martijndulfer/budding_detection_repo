@@ -9,10 +9,29 @@ Workflow map and standalone-app assessment (ImageJ scripts unchanged):
 Optional Napari frontends (do not replace these macros):
 
 - `manual_annotation/` — earlier review-style prototype
-- `manual_annotation_v2/` — **manual-only** 4-stage GT workflow (recommended)
+- `manual_annotation_v2/` — **manual-only** 4-stage GT workflow
   See `manual_annotation_v2/README.md` and `docs/manual_annotation_v2_plan.md`.
 
-## Workflow
+## Recommended: locked single-macro workflow
+
+**`manual_budding_gt_locked.ijm`** consolidates the five historical macros into one
+locked pipeline (original `.ijm` files are left untouched):
+
+1. **Buds only** — click / `[a]` budding events (no cytokinesis/death/washed); optional `[n]` not-a-bud
+2. **Mothers** — unlocks only after Stage 1 is finished (`[f]`)
+3. **Propagate** — sequential ROI review over `[t−3, t+5]`
+4. **QC** — mother-ranker scope (`mother_anchored` / `out_of_scope_mother_ranker`)
+
+Install that one file, then run **Locked GT: 0 Start / resume workflow**.
+
+Outputs (same filenames as the historical macros):
+
+- `early_manual_buds.csv`
+- `mother_centroid_annotations.csv`
+- `bud_mother_rois_propagated_long.csv`
+- `manual_bud_like_exclusions.csv`
+
+## Historical separate macros (unchanged)
 
 1. **`bud_annotation.ijm`** — click bud sites → `early_manual_buds.csv` (`t` = 1-based).
 2. **`annotate_mother_centroids_from_bud_csv.ijm`** — one mother ROI per bud →
