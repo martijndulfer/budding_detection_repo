@@ -51,12 +51,16 @@ You can also run **Locked GT: Setup brightfield channel** on its own.
 
 ## Stage 1 — Buds
 
-Select the blue **Locked GT Bud Tool** in the toolbar.
+**Only** assign the bud’s location and first frame (same as `bud_annotation.ijm`).
+No ROI drawing in this stage.
+
+Select the blue **Locked GT Bud Tool** in the toolbar. Scrub to the first frame
+where the bud appears, then click it.
 
 | Action | How |
 |--------|-----|
-| Add bud | **Click** or **Ctrl+click** on the bud (immediate; no separate `[a]`) |
-| Add bud (alt) | Press **`a`** with the cursor over the bud |
+| Add bud | **Click** or **Ctrl+click** → stores `x,y,t` |
+| Add bud (alt) | Press **`a`** at the cursor |
 | Undo last bud | **`u`** |
 | Not a bud (exclusion) | **`n`** |
 | Settings (Cell, radii, out dir) | **`s`** |
@@ -67,31 +71,23 @@ Writes:
 - `early_manual_buds.csv` — `Event,Cell,x,y,t` (Event always `Bud`)
 - `manual_bud_like_exclusions.csv` — optional precision exclusions
 
-`Cell` is a legacy optional field from settings; it is **not** auto-incremented
-on every click (unlike using `[n]`/`[p]` in the old bud macro).
-
 ## Stage 2 — Mothers
 
-Guided loop identical in behaviour to
-`annotate_mother_centroids_from_bud_csv.ijm`:
+Guided loop matching `annotate_mother_centroids_from_bud_csv.ijm`:
 
-- Selects the brightfield working copy (not the multi-channel source)
-- Jumps to the bud’s birth frame via `Stack.setFrame` / plain `setSlice`
-- Draws a **yellow overlay circle at the exact bud click (x, y)**
-- You may scrub to another frame before drawing the mother oval
-- Press **Enter** with a mother ROI → `mother_anchored`; Enter with no ROI → `skipped`
+- `setSlice` to birth frame on the brightfield working copy
+- Overlay oval at the Stage-1 bud click `(x, y)`
+- Draw mother oval; **Enter / OK**; no ROI → `skipped`
 
 Writes: `mother_centroid_annotations.csv`
 
 ## Stage 3 — Propagate
 
-Same sequential `lastBud*` / `lastMother*` behaviour as
-`propagate_existing_bud_mother_rois.ijm` over **`[t−3, t+5]`**, with both
-**bud and mother** ROIs preloaded on every frame (including pre-birth).
+Guided loop matching `propagate_existing_bud_mother_rois.ijm` over **`[t−3, t+5]`**:
 
-Press **Enter** or **OK** on the prompt to accept the current frame.
-
-Bud *events* are only created in Stage 1; Stage 3 only adjusts preloaded bud/mother ROIs.
+- Mother ROI every frame; **bud ROI from birth onward only**
+- Sequential `lastBud*` / `lastMother*` after each accept
+- **Enter / OK** to save the frame
 
 Writes: `bud_mother_rois_propagated_long.csv`
 

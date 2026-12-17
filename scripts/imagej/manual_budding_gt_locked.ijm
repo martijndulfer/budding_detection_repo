@@ -113,12 +113,15 @@ macro "Locked GT: 0 Start / resume workflow" {
 		setTool("Locked GT Bud Tool");
 		showMessage(
 			"Stage 1 — Buds",
+			"Location + first frame only (no ROI drawing).\n\n" +
 			"Working stack (brightfield copy):\n" + movieTitle + "\n\n" +
-			"  Click or Ctrl+click  = add budding event at cursor\n" +
-			"  [a]                  = add at cursor (same)\n" +
+			"Scrub to the first frame where the bud appears, then click it.\n" +
+			"That stores only x, y, t.\n\n" +
+			"  Click or Ctrl+click  = record bud at cursor (x, y, frame)\n" +
+			"  [a]                  = same as click\n" +
 			"  [u]                  = undo last bud row\n" +
 			"  [n]                  = mark NOT a bud (exclusion)\n" +
-			"  [s]                  = settings (Cell, radii)\n" +
+			"  [s]                  = settings\n" +
 			"  [f]                  = FINISH buds → unlock mothers\n\n" +
 			"Use the blue Locked GT Bud Tool in the toolbar.\n" +
 			"Will write:\n" + budsCsvPath
@@ -294,18 +297,13 @@ function finishBudsStage() {
 }
 
 function addBudAtCursor(x, y, tStack) {
-	// getCursorLoc t is 0-based stack/frame index on the working BF copy.
+	// Match bud_annotation.ijm: getCursorLoc t is 0-based; stored t is 1-based.
+	// Stage 1 only records location + first frame — no ROI oval to draw/edit.
 	selectWindow(movieTitle);
-	tFrame = goToMovieFrame(tStack + 1);
+	tFrame = tStack + 1;
+	if (tFrame < 1) tFrame = 1;
 	addBudResult(x, y, tFrame);
-	// Visual feedback at the exact click location on this frame.
-	run("Remove Overlay");
-	makeOval(x - budRadius, y - budRadius, 2 * budRadius, 2 * budRadius);
-	Roi.setStrokeColor("yellow");
-	Roi.setStrokeWidth(2);
-	Overlay.addSelection;
-	run("Select None");
-	Overlay.show;
+	showStatus("Bud @(" + d2s(x,1) + "," + d2s(y,1) + ") t=" + tFrame + "  n=" + nResults);
 }
 
 function addBudResult(x, y, tFrame) {
@@ -390,6 +388,7 @@ function writeExclusionsCsv(path) {
 // ============================================================
 
 function runMotherStage() {
+	// Logic mirrors annotate_mother_centroids_from_bud_csv.ijm on the BF working copy.
 	if (stage != 2) {
 		showMessage("Locked", "Mother stage is locked until Stage 1 is finished.");
 		return;
@@ -402,7 +401,7 @@ function runMotherStage() {
 	selectWindow(movieTitle);
 	setTool("oval");
 	run("Select None");
-	totalSlices = movieFrameCount();
+	totalSlices = nSlices();
 
 	csv = File.openAsString(budsCsvPath);
 	csv = replace(csv, "\r\n", "\n");
@@ -432,7 +431,10 @@ function runMotherStage() {
 		line = trim(lines[i]);
 		if (line == "") continue;
 		fields = split(line, ",");
-		if (fields.length <= tCol) continue;
+		if (fields.length <= xCol || fields.length <= yCol || fields.length <= tCol) {
+			print("Skipping malformed row " + i + ": " + line);
+			continue;
+		}
 		eventName = "";
 		if (eventCol >= 0 && fields.length > eventCol) eventName = fields[eventCol];
 		if (eventCol >= 0 && eventName != "Bud") continue;
@@ -440,34 +442,42 @@ function runMotherStage() {
 		budX = parseFloat(fields[xCol]);
 		budY = parseFloat(fields[yCol]);
 		t = parseFloat(fields[tCol]);
-		if (isNaN(budX) || isNaN(budY) || isNaN(t)) continue;
+		if (isNaN(budX) || isNaN(budY) || isNaN(t)) {
+			print("Skipping invalid row " + i + ": " + line);
+			continue;
+		}
 
 		frame = round(t);
-		selectWindow(movieTitle);
-		imageJFrame = goToMovieFrame(frame);
+		imageJFrame = frame;
+		if (zeroBasedFrames) imageJFrame = frame + 1;
+		if (imageJFrame < 1) imageJFrame = 1;
+		if (imageJFrame > totalSlices) imageJFrame = totalSlices;
 
-		// Show the bud at the exact annotated click location on its birth frame.
-		// Overlay only — do not leave an active selection (that would be saved as mother).
+		selectWindow(movieTitle);
+		setSlice(imageJFrame);
+
+		// Same overlay path as annotate_mother_centroids_from_bud_csv.ijm
 		run("Remove Overlay");
-		run("Select None");
 		makeOval(budX - budRadius, budY - budRadius, 2 * budRadius, 2 * budRadius);
-		Roi.setName("bud");
-		Roi.setStrokeColor("yellow");
-		Roi.setStrokeWidth(2);
 		run("Add Selection...");
 		run("Select None");
 		setTool("oval");
 
 		msg = "STAGE 2 — Mother assignment\n";
-		msg = msg + "Bud row " + i + " / buds CSV\n";
-		msg = msg + "Jumped to birth frame t = " + imageJFrame + "\n";
-		msg = msg + "Yellow circle = bud click at x=" + d2s(budX, 1) + ", y=" + d2s(budY, 1) + "\n\n";
-		msg = msg + "You may scrub to another frame to find the mother.\n";
-		msg = msg + "Draw oval around the MOTHER, then press ENTER or OK.\n";
-		msg = msg + "No ROI + ENTER/OK = skipped for this bud.";
-		waitForAccept("Mother annotation", msg);
+		msg = msg + "Bud anchor row: " + i + "\n";
+		msg = msg + "Bud frame t = " + frame + "\n";
+		msg = msg + "ImageJ slice = " + imageJFrame + "\n";
+		msg = msg + "Bud x = " + d2s(budX, 1) + ", y = " + d2s(budY, 1) + "\n\n";
+		msg = msg + "Yellow circle = Stage-1 bud click.\n";
+		msg = msg + "Draw a small ROI around the MOTHER centroid.\n";
+		msg = msg + "You can move a few frames with the stack slider if needed.\n";
+		msg = msg + "Then press ENTER or OK.\n";
+		msg = msg + "No ROI = skipped.";
+		waitForUser("Mother annotation", msg);
 
-		motherFrame = currentMovieFrame();
+		motherSlice = getSliceNumber();
+		motherFrame = motherSlice;
+		if (zeroBasedFrames) motherFrame = motherSlice - 1;
 		hasRoi = selectionType() != -1;
 
 		if (hasRoi) {
@@ -519,6 +529,7 @@ function runMotherStage() {
 // ============================================================
 
 function runPropagateStage() {
+	// Logic mirrors propagate_existing_bud_mother_rois.ijm on the BF working copy.
 	if (stage != 3) {
 		showMessage("Locked", "Propagation is locked until Stage 2 is finished.");
 		return;
@@ -530,7 +541,7 @@ function runPropagateStage() {
 	}
 	selectWindow(movieTitle);
 	setTool("oval");
-	totalSlices = movieFrameCount();
+	totalSlices = nSlices();
 	run("ROI Manager...");
 	roiManager("Reset");
 
@@ -558,10 +569,37 @@ function runPropagateStage() {
 	motherRadiusCol = findColumn(headers, "mother_radius_px");
 	motherStatusCol = findColumn(headers, "mother_status");
 
+	if (xCol < 0 || yCol < 0 || tCol < 0) {
+		exit("CSV must contain at least x, y, t columns.");
+	}
+	if (motherRoiXCol < 0 || motherRoiYCol < 0 || motherRoiWCol < 0 || motherRoiHCol < 0) {
+		if (motherXCol < 0 || motherYCol < 0) {
+			exit("CSV needs either mother_roi_x/y/w/h or mother_x/mother_y columns.");
+		}
+	}
+
 	out = header;
-	out = out + ",source_row_index,anchor_t,annotated_frame,annotated_slice";
-	out = out + ",bud_x_frame,bud_y_frame,bud_roi_x,bud_roi_y,bud_roi_w,bud_roi_h,bud_radius_px,bud_status";
-	out = out + ",mother_x_frame,mother_y_frame,mother_roi_x_frame,mother_roi_y_frame,mother_roi_w_frame,mother_roi_h_frame,mother_radius_px_frame,mother_status_frame\n";
+	out = out + ",source_row_index";
+	out = out + ",anchor_t";
+	out = out + ",annotated_frame";
+	out = out + ",annotated_slice";
+	out = out + ",bud_x_frame";
+	out = out + ",bud_y_frame";
+	out = out + ",bud_roi_x";
+	out = out + ",bud_roi_y";
+	out = out + ",bud_roi_w";
+	out = out + ",bud_roi_h";
+	out = out + ",bud_radius_px";
+	out = out + ",bud_status";
+	out = out + ",mother_x_frame";
+	out = out + ",mother_y_frame";
+	out = out + ",mother_roi_x_frame";
+	out = out + ",mother_roi_y_frame";
+	out = out + ",mother_roi_w_frame";
+	out = out + ",mother_roi_h_frame";
+	out = out + ",mother_radius_px_frame";
+	out = out + ",mother_status_frame";
+	out = out + "\n";
 
 	nEvents = 0;
 	nRows = 0;
@@ -571,13 +609,17 @@ function runPropagateStage() {
 		line = trim(lines[i]);
 		if (line == "") continue;
 		fields = split(line, ",");
-		if (fields.length <= tCol) continue;
+
+		if (fields.length <= xCol || fields.length <= yCol || fields.length <= tCol) {
+			print("Skipping malformed row " + i + ": " + line);
+			continue;
+		}
 		if (eventCol >= 0 && fields.length > eventCol) {
 			if (fields[eventCol] != "Bud") continue;
 		}
 		if (requiredMotherStatus != "" && motherStatusCol >= 0 && fields.length > motherStatusCol) {
 			if (fields[motherStatusCol] != requiredMotherStatus) {
-				nSkipped++;
+				nSkipped = nSkipped + 1;
 				continue;
 			}
 		}
@@ -585,7 +627,10 @@ function runPropagateStage() {
 		budX = parseFloat(fields[xCol]);
 		budY = parseFloat(fields[yCol]);
 		t = parseFloat(fields[tCol]);
-		if (isNaN(budX) || isNaN(budY) || isNaN(t)) continue;
+		if (isNaN(budX) || isNaN(budY) || isNaN(t)) {
+			print("Skipping invalid bud row " + i + ": " + line);
+			continue;
+		}
 
 		useRoi = 0;
 		if (motherRoiXCol >= 0 && motherRoiYCol >= 0 && motherRoiWCol >= 0 && motherRoiHCol >= 0) {
@@ -594,9 +639,12 @@ function runPropagateStage() {
 				mry0 = parseFloat(fields[motherRoiYCol]);
 				mrw0 = parseFloat(fields[motherRoiWCol]);
 				mrh0 = parseFloat(fields[motherRoiHCol]);
-				if (!isNaN(mrx0) && !isNaN(mry0) && !isNaN(mrw0) && !isNaN(mrh0)) useRoi = 1;
+				if (!isNaN(mrx0) && !isNaN(mry0) && !isNaN(mrw0) && !isNaN(mrh0)) {
+					useRoi = 1;
+				}
 			}
 		}
+
 		if (useRoi == 1) {
 			if (mrw0 <= 0) mrw0 = 1;
 			if (mrh0 <= 0) mrh0 = 1;
@@ -605,10 +653,16 @@ function runPropagateStage() {
 			lastMotherR = 0.5 * maxOf(mrw0, mrh0);
 			if (lastMotherR <= 0) lastMotherR = defaultMotherRadius;
 		} else {
-			if (motherXCol < 0 || motherYCol < 0 || fields.length <= motherYCol) continue;
+			if (motherXCol < 0 || motherYCol < 0 || fields.length <= motherYCol) {
+				print("Skipping row " + i + ": no mother ROI or centroid.");
+				continue;
+			}
 			lastMotherX = parseFloat(fields[motherXCol]);
 			lastMotherY = parseFloat(fields[motherYCol]);
-			if (isNaN(lastMotherX) || isNaN(lastMotherY)) continue;
+			if (isNaN(lastMotherX) || isNaN(lastMotherY)) {
+				print("Skipping row " + i + ": invalid mother centroid.");
+				continue;
+			}
 			lastMotherR = defaultMotherRadius;
 			if (motherRadiusCol >= 0 && fields.length > motherRadiusCol) {
 				tmpR = parseFloat(fields[motherRadiusCol]);
@@ -617,7 +671,7 @@ function runPropagateStage() {
 		}
 		if (lastMotherR < 1) lastMotherR = defaultMotherRadius;
 
-		nEvents++;
+		nEvents = nEvents + 1;
 		anchorFrame = round(t);
 		lastBudX = budX;
 		lastBudY = budY;
@@ -626,22 +680,29 @@ function runPropagateStage() {
 		endFrame = anchorFrame + frameAfter;
 
 		for (f = startFrame; f <= endFrame; f++) {
-			imageJSlice = pipelineFrameToSlice(f, zeroBasedFrames);
-			if (imageJSlice < 1 || imageJSlice > totalSlices) continue;
+			imageJFrame = f;
+			if (zeroBasedFrames) imageJFrame = f + 1;
+			if (imageJFrame < 1 || imageJFrame > totalSlices) {
+				continue;
+			}
 
 			selectWindow(movieTitle);
-			imageJFrame = goToMovieFrame(f);
+			setSlice(imageJFrame);
 			run("Remove Overlay");
 			roiManager("Reset");
 
-			// Always preload BOTH bud and mother ROIs across the full window
-			// [t−frameBefore, t+frameAfter], including pre-birth frames.
-			makeOval(lastBudX - lastBudR, lastBudY - lastBudR, 2 * lastBudR, 2 * lastBudR);
-			roiManager("Add");
-			roiManager("Select", 0);
-			roiManager("Rename", "bud");
-			hasBudRoi = 1;
-			motherIndex = 1;
+			hasBudRoi = 0;
+			// Bud ROI only from birth onward (same as original propagate macro).
+			if (f >= anchorFrame) {
+				makeOval(lastBudX - lastBudR, lastBudY - lastBudR, 2 * lastBudR, 2 * lastBudR);
+				roiManager("Add");
+				roiManager("Select", 0);
+				roiManager("Rename", "bud");
+				hasBudRoi = 1;
+			}
+
+			motherIndex = 0;
+			if (hasBudRoi == 1) motherIndex = 1;
 
 			makeOval(lastMotherX - lastMotherR, lastMotherY - lastMotherR, 2 * lastMotherR, 2 * lastMotherR);
 			roiManager("Add");
@@ -653,16 +714,33 @@ function runPropagateStage() {
 
 			msg = "STAGE 3 — Propagate ROIs\n";
 			msg = msg + "Source row " + i + "\n";
-			msg = msg + "Birth t = " + anchorFrame + "   current = " + f + "\n\n";
-			msg = msg + "ROI Manager: 0 = bud, 1 = mother (both preloaded).\n";
-			msg = msg + "Adjust if needed, then press ENTER or OK to accept.\n";
-			msg = msg + "(Sequential: next frame starts from your last confirmed geometry.)\n";
-			msg = msg + "Bud events themselves are only created in Stage 1.";
-			waitForAccept("Propagate", msg);
+			msg = msg + "Birth frame t = " + anchorFrame + "\n";
+			msg = msg + "Current frame = " + f + "\n";
+			msg = msg + "ImageJ slice = " + imageJFrame + "\n\n";
+			msg = msg + "ROIs are preloaded from your existing annotation.\n";
+			msg = msg + "Adjust only if needed.\n\n";
+			msg = msg + "ROI Manager entries:\n";
+			if (hasBudRoi == 1) msg = msg + "  0 = bud\n";
+			msg = msg + "  " + motherIndex + " = mother\n\n";
+			msg = msg + "Press ENTER or OK to save this frame.";
+			waitForUser("Adjust preloaded ROIs", msg);
 
-			budXFrame = ""; budYFrame = ""; brx = ""; bry = ""; brw = ""; brh = ""; budRFrame = "";
-			budStatus = "missing";
-			motherXFrame = ""; motherYFrame = ""; mrx = ""; mry = ""; mrw = ""; mrh = ""; motherRFrame = "";
+			budXFrame = "";
+			budYFrame = "";
+			brx = "";
+			bry = "";
+			brw = "";
+			brh = "";
+			budRFrame = "";
+			budStatus = "not_saved_pre_birth";
+
+			motherXFrame = "";
+			motherYFrame = "";
+			mrx = "";
+			mry = "";
+			mrw = "";
+			mrh = "";
+			motherRFrame = "";
 			motherStatusFrame = "missing";
 
 			if (hasBudRoi == 1 && roiManager("count") >= 1) {
@@ -674,15 +752,13 @@ function runPropagateStage() {
 					budXFrame = brx + brw / 2;
 					budYFrame = bry + brh / 2;
 					budRFrame = 0.5 * maxOf(brw, brh);
-					// Schema: bud_roi from birth onward; pre-birth still stores geometry
-					// so sequential tracking works, tagged not_saved_pre_birth.
-					if (f >= anchorFrame) budStatus = "bud_roi";
-					else budStatus = "not_saved_pre_birth";
+					budStatus = "bud_roi";
 					lastBudX = budXFrame;
 					lastBudY = budYFrame;
 					lastBudR = budRFrame;
 				}
 			}
+
 			if (roiManager("count") > motherIndex) {
 				roiManager("Select", motherIndex);
 				if (selectionType() != -1) {
@@ -700,11 +776,29 @@ function runPropagateStage() {
 			}
 
 			out = out + line;
-			out = out + "," + i + "," + anchorFrame + "," + f + "," + imageJFrame;
-			out = out + "," + budXFrame + "," + budYFrame + "," + brx + "," + bry + "," + brw + "," + brh + "," + budRFrame + "," + budStatus;
-			out = out + "," + motherXFrame + "," + motherYFrame + "," + mrx + "," + mry + "," + mrw + "," + mrh + "," + motherRFrame + "," + motherStatusFrame;
+			out = out + "," + i;
+			out = out + "," + anchorFrame;
+			out = out + "," + f;
+			out = out + "," + imageJFrame;
+			out = out + "," + budXFrame;
+			out = out + "," + budYFrame;
+			out = out + "," + brx;
+			out = out + "," + bry;
+			out = out + "," + brw;
+			out = out + "," + brh;
+			out = out + "," + budRFrame;
+			out = out + "," + budStatus;
+			out = out + "," + motherXFrame;
+			out = out + "," + motherYFrame;
+			out = out + "," + mrx;
+			out = out + "," + mry;
+			out = out + "," + mrw;
+			out = out + "," + mrh;
+			out = out + "," + motherRFrame;
+			out = out + "," + motherStatusFrame;
 			out = out + "\n";
-			nRows++;
+
+			nRows = nRows + 1;
 			File.saveString(out, longCsvPath);
 			run("Select None");
 		}
@@ -815,7 +909,10 @@ function runQcStage() {
 		birthFields = split(lines[birthIndex], ",");
 		anchorFrame = frameFromFields(birthFields, anchorTCol, tCol, annotatedFrameCol, annotatedSliceCol);
 		selectWindow(movieTitle);
-		imageJFrame = goToMovieFrame(anchorFrame);
+		imageJFrame = pipelineFrameToSlice(anchorFrame, zeroBasedFrames);
+		if (imageJFrame < 1) imageJFrame = 1;
+		if (imageJFrame > nSlices()) imageJFrame = nSlices();
+		setSlice(imageJFrame);
 		run("Select None");
 		roiManager("Reset");
 		placeRectRoi(birthFields, budRoiXCol, budRoiYCol, budRoiWCol, budRoiHCol, budXCol, budYCol, 8, "bud");
