@@ -9,10 +9,32 @@ Workflow map and standalone-app assessment (ImageJ scripts unchanged):
 Optional Napari frontends (do not replace these macros):
 
 - `manual_annotation/` — earlier review-style prototype
-- `manual_annotation_v2/` — **manual-only** 4-stage GT workflow (recommended)
+- `manual_annotation_v2/` — **manual-only** 4-stage GT workflow
   See `manual_annotation_v2/README.md` and `docs/manual_annotation_v2_plan.md`.
 
-## Workflow
+## Recommended: locked single-macro workflow
+
+**`manual_budding_gt_locked.ijm`** consolidates the five historical macros into one
+locked pipeline (original `.ijm` files are left untouched):
+
+0. **Setup BF** — choose brightfield channel; duplicate it to `<movie>_brightfield`
+1. **Buds only** — click / `[a]` budding events (no cytokinesis/death/washed); optional `[n]` not-a-bud
+2. **Mothers** — unlocks only after Stage 1 is finished (`[f]`)
+3. **Propagate** — sequential ROI review over `[t−3, t+5]`
+4. **QC** — mother-ranker scope (`mother_anchored` / `out_of_scope_mother_ranker`)
+
+Stage 1: select **Locked GT Bud Tool**, then **click** or **Ctrl+click** to store bud `x,y,t` only (first frame + location). Stage 2/3 follow the original mother and propagate macros on the brightfield copy.
+
+Install that one file, then run **Locked GT: 0 Start / resume workflow**.
+
+Outputs (same filenames as the historical macros):
+
+- `early_manual_buds.csv`
+- `mother_centroid_annotations.csv`
+- `bud_mother_rois_propagated_long.csv`
+- `manual_bud_like_exclusions.csv`
+
+## Historical separate macros (unchanged)
 
 1. **`bud_annotation.ijm`** — click bud sites → `early_manual_buds.csv` (`t` = 1-based).
 2. **`annotate_mother_centroids_from_bud_csv.ijm`** — one mother ROI per bud →
@@ -35,7 +57,7 @@ full bud+mother schema.
 | `t` / `anchor_t` | Bud birth frame (1-based) |
 | `annotated_frame` | Frame of this row (1-based; equals `annotated_slice`) |
 | `annotated_slice` | ImageJ stack slice (1-based; same as pipeline `frame`) |
-| `bud_status` | `bud_roi` from birth onward; `not_saved_pre_birth` before |
+| `bud_status` | `bud_roi` from birth onward; `not_saved_pre_birth` before (locked macro still preloads/saves bud geometry pre-birth for sequential tracking) |
 | `mother_status_frame` | `mother_roi` when saved on that frame |
 | `annotation_status` | Review scope for Step 8 ranker (`mother_anchored` or `out_of_scope_mother_ranker`) |
 
