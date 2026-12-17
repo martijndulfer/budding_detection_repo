@@ -195,21 +195,31 @@ macro "Locked GT: Settings [s]" {
 // ============================================================
 
 macro "Locked GT Bud Tool -C00a-o4499" {
-	// Any click (including Ctrl+click) immediately records a bud — no separate [a].
-	if (!requireStage(1, "Bud click")) exit();
+	// Bud registration is Stage 1 only. Outside stage 1, ignore clicks quietly so
+	// mother/propagate drawing is not interrupted by lock dialogs.
+	if (stage != 1) {
+		showStatus("Bud tool inactive — buds are only registered in Stage 1.");
+		exit();
+	}
 	getCursorLoc(x, y, t, flags);
 	// flags: CTRL=2 (and CTRL_DOWN=128 on some JVMs). Both plain and Ctrl+click add.
 	addBudAtCursor(x, y, t);
 }
 
 macro "Locked GT: Add bud [a]" {
-	if (!requireStage(1, "Add bud [a]")) exit();
+	if (stage != 1) {
+		showStatus("Add bud [a] only in Stage 1.");
+		exit();
+	}
 	getCursorLoc(x, y, t, flags);
 	addBudAtCursor(x, y, t);
 }
 
 macro "Locked GT: Undo last bud [u]" {
-	if (!requireStage(1, "Undo bud")) exit();
+	if (stage != 1) {
+		showStatus("Undo bud only in Stage 1.");
+		exit();
+	}
 	if (nResults <= 0) {
 		showStatus("No bud rows to undo.");
 		exit();
@@ -220,14 +230,19 @@ macro "Locked GT: Undo last bud [u]" {
 }
 
 macro "Locked GT: Not a bud [n]" {
-	if (!requireStage(1, "Not-a-bud")) exit();
+	if (stage != 1) {
+		showStatus("Not-a-bud only in Stage 1.");
+		exit();
+	}
 	getCursorLoc(x, y, t, flags);
 	addExclusionResult(x, y, t + 1);
 }
 
 macro "Locked GT: Undo last exclusion" {
-	// Install also binds Shift+U via menu if desired; callable from Finish dialog notes.
-	if (!requireStage(1, "Undo exclusion")) exit();
+	if (stage != 1) {
+		showStatus("Undo exclusion only in Stage 1.");
+		exit();
+	}
 	undoLastExclusion();
 }
 
@@ -239,7 +254,8 @@ macro "Locked GT: Finish stage / continue [f]" {
 	else if (stage == 4) showMessage("Stage 4 runs as a guided loop. Use Start/resume if interrupted.");
 }
 
-// Accept the current guided-frame prompt (works while wait() is polling).
+// Accept the current guided-frame prompt while wait() is polling.
+// Prefer this when the image has focus; waitForAccept also falls back to OK dialog.
 macro "Locked GT: Accept [enter]" {
 	if (waitingForAccept) acceptPending = true;
 }
@@ -264,11 +280,15 @@ function finishBudsStage() {
 	writeEarlyBudsCsv(budsCsvPath);
 	writeExclusionsCsv(exclusionsCsvPath);
 	stage = 2;
+	// Leave the bud tool so Stage 2 clicks draw mother ovals, not bud events.
+	setTool("oval");
+	run("Select None");
+	run("Remove Overlay");
 	showStageBanner();
 	showMessage(
 		"Stage 1 complete",
 		"Wrote:\n" + budsCsvPath + "\n" + exclusionsCsvPath +
-		"\n\nStarting Stage 2 — Mother assignment."
+		"\n\nBud registration is locked.\nStarting Stage 2 — Mother assignment."
 	);
 	runMotherStage();
 }
@@ -380,6 +400,8 @@ function runMotherStage() {
 		return;
 	}
 	selectWindow(movieTitle);
+	setTool("oval");
+	run("Select None");
 	totalSlices = movieFrameCount();
 
 	csv = File.openAsString(budsCsvPath);
@@ -425,8 +447,9 @@ function runMotherStage() {
 		imageJFrame = goToMovieFrame(frame);
 
 		// Show the bud at the exact annotated click location on its birth frame.
-		// Use Overlay (not ROI Manager) so the oval tool for the mother stays free.
+		// Overlay only — do not leave an active selection (that would be saved as mother).
 		run("Remove Overlay");
+		run("Select None");
 		makeOval(budX - budRadius, budY - budRadius, 2 * budRadius, 2 * budRadius);
 		Roi.setName("bud");
 		Roi.setStrokeColor("yellow");
@@ -440,8 +463,8 @@ function runMotherStage() {
 		msg = msg + "Jumped to birth frame t = " + imageJFrame + "\n";
 		msg = msg + "Yellow circle = bud click at x=" + d2s(budX, 1) + ", y=" + d2s(budY, 1) + "\n\n";
 		msg = msg + "You may scrub to another frame to find the mother.\n";
-		msg = msg + "Draw oval around the MOTHER, then press ENTER.\n";
-		msg = msg + "No ROI + ENTER = skipped for this bud.";
+		msg = msg + "Draw oval around the MOTHER, then press ENTER or OK.\n";
+		msg = msg + "No ROI + ENTER/OK = skipped for this bud.";
 		waitForAccept("Mother annotation", msg);
 
 		motherFrame = currentMovieFrame();
@@ -506,6 +529,7 @@ function runPropagateStage() {
 		return;
 	}
 	selectWindow(movieTitle);
+	setTool("oval");
 	totalSlices = movieFrameCount();
 	run("ROI Manager...");
 	roiManager("Reset");
@@ -631,8 +655,9 @@ function runPropagateStage() {
 			msg = msg + "Source row " + i + "\n";
 			msg = msg + "Birth t = " + anchorFrame + "   current = " + f + "\n\n";
 			msg = msg + "ROI Manager: 0 = bud, 1 = mother (both preloaded).\n";
-			msg = msg + "Adjust if needed, then press ENTER to accept.\n";
-			msg = msg + "(Sequential: next frame starts from your last confirmed geometry.)";
+			msg = msg + "Adjust if needed, then press ENTER or OK to accept.\n";
+			msg = msg + "(Sequential: next frame starts from your last confirmed geometry.)\n";
+			msg = msg + "Bud events themselves are only created in Stage 1.";
 			waitForAccept("Propagate", msg);
 
 			budXFrame = ""; budYFrame = ""; brx = ""; bry = ""; brw = ""; brh = ""; budRFrame = "";
@@ -869,19 +894,20 @@ function requireStage(need, actionName) {
 	return false;
 }
 
-// Block until Locked GT: Accept [enter] fires. ImageJ yields during wait(),
-// so the Enter macro can set acceptPending while ROIs are being edited.
+// Wait until the user accepts the current frame.
+// Primary path: waitForUser (image stays interactive; Enter/OK dismisses the dialog).
+// Also arms Locked GT: Accept [enter] so Enter can accept if that shortcut fires.
 function waitForAccept(title, msg) {
 	acceptPending = false;
 	waitingForAccept = true;
 	print("---- " + title + " ----");
 	print(msg);
-	print("Press ENTER to accept.");
-	showStatus(title + " — adjust ROIs, then press ENTER");
+	print("Press ENTER or OK to accept.");
+	showStatus(title + " — adjust ROIs, then ENTER or OK");
 	selectWindow(movieTitle);
-	while (!acceptPending) {
-		wait(40);
-	}
+	// waitForUser allows drawing on the image while the dialog is open.
+	// Enter activates OK when the dialog has focus — the reliable ImageJ path.
+	waitForUser(title, msg + "\n\nPress ENTER or OK to accept.");
 	waitingForAccept = false;
 	acceptPending = false;
 	showStatus(title + " — accepted");

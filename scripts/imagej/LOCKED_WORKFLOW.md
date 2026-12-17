@@ -89,7 +89,9 @@ Same sequential `lastBud*` / `lastMother*` behaviour as
 `propagate_existing_bud_mother_rois.ijm` over **`[t−3, t+5]`**, with both
 **bud and mother** ROIs preloaded on every frame (including pre-birth).
 
-Press **Enter** to accept the current frame (no OK click required).
+Press **Enter** or **OK** on the prompt to accept the current frame.
+
+Bud *events* are only created in Stage 1; Stage 3 only adjusts preloaded bud/mother ROIs.
 
 Writes: `bud_mother_rois_propagated_long.csv`
 
