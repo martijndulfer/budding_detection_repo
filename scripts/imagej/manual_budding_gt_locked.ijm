@@ -875,7 +875,9 @@ function initOutputPaths() {
 	motherCsvPath = outDir + "mother_centroid_annotations.csv";
 	longCsvPath = outDir + "bud_mother_rois_propagated_long.csv";
 	exclusionsCsvPath = outDir + "manual_bud_like_exclusions.csv";
-	bfCopyPath = outDir + stripExtension(originalTitle) + "_brightfield.tif";
+	// ImageJ: string-returning user functions cannot be used inside concat expressions.
+	bfBase = fileBaseName(originalTitle);
+	bfCopyPath = outDir + bfBase + "_brightfield.tif";
 }
 
 // ------------------------------------------------------------
@@ -947,9 +949,11 @@ function runBrightfieldSetup() {
 	}
 	if (zPlane < 1) zPlane = 1;
 
-	bfName = stripExtension(originalTitle) + "_brightfield";
+	// ImageJ: assign string function results before concatenating.
+	bfBase = fileBaseName(originalTitle);
+	bfName = bfBase + "_brightfield";
 	// Close a previous working copy with the same name if present.
-	if (isOpen(bfName)) {
+	if (windowIsOpen(bfName)) {
 		selectWindow(bfName);
 		close();
 	}
@@ -1063,16 +1067,22 @@ function extractInterleavedChannel(bfName, nChannels, channel1based) {
 	selectWindow(bfName);
 }
 
-function stripExtension(name) {
+function fileBaseName(name) {
+	// Return filename without final extension. Caller must not embed this
+	// call inside a larger string expression (ImageJ macro limitation).
 	dot = lastIndexOf(name, ".");
-	if (dot > 0) return substring(name, 0, dot);
+	if (dot > 0) {
+		return substring(name, 0, dot);
+	}
 	return name;
 }
 
-function isOpen(title) {
+function windowIsOpen(title) {
 	list = getList("image.titles");
 	for (k = 0; k < list.length; k++) {
-		if (list[k] == title) return true;
+		if (list[k] == title) {
+			return true;
+		}
 	}
 	return false;
 }
